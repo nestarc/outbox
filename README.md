@@ -30,6 +30,8 @@ Store a domain event in the same PostgreSQL transaction as your business data, t
 
 Use an existing NestJS application with Prisma, **Node 22 or 24**, and **PostgreSQL**. Other Prisma database providers are not supported. PostgreSQL **16** is the automated test baseline; a lower supported minimum has not been verified. Match NestJS, Schedule, and Prisma versions using the [compatibility table](#compatibility-evidence).
 
+Follow the [PostgreSQL installation guide](https://nestarc.dev/packages/outbox/installation) for schema upgrades and the [delivery walkthrough](https://nestarc.dev/guide/async-delivery-workflow) for an example using BullMQ and signed webhooks.
+
 Install with the Schedule major that matches your NestJS application; run one command:
 
 ```bash
