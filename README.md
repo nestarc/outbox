@@ -7,6 +7,8 @@ Store a domain event in the same PostgreSQL transaction as your business data, t
 
 **Documentation version: 0.4.1.** For the 0.3.0 package, read the [v0.3.0 README](https://github.com/nestarc/outbox/blob/v0.3.0/README.md). See the [0.4.0 upgrade notes](#upgrading-to-040) before using this version in an existing application.
 
+**Retrying a failed event?** Learn how to [check the receiver and retry one event](https://nestarc.dev/guide/retry-failed-outbox-events) using the included admin API. For a self-hosted UI with tenant permissions and retry history, see [Outbox Console](https://nestarc.dev/products/outbox-console/?src=github).
+
 ## Contents
 
 - [Installation](#installation)

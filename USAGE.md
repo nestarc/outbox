@@ -208,6 +208,12 @@ changing `retry_count`. `purgeSent()` only deletes `SENT` rows whose
 `processed_at` is before the requested cutoff. No admin mutation overwrites an
 active `PROCESSING` claim.
 
+Before retrying a timed-out delivery, check the receiver for a previous
+commit using the event ID. The [failed event guide](https://nestarc.dev/guide/retry-failed-outbox-events)
+walks through that decision. [Outbox Console](https://nestarc.dev/products/outbox-console/?src=github)
+provides an optional self-hosted UI for inspecting a single event and
+recording who requested a retry and why.
+
 `list()` remains the compatibility range API. It now has a deterministic
 display order of `created_at DESC, id DESC`; its `before`/`after` values are
 date filters, not continuation tokens, so using only a timestamp from the last
