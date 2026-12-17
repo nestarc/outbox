@@ -140,6 +140,23 @@ describe('OutboxPoller', () => {
       expect(schedulerRegistry.addInterval).not.toHaveBeenCalled();
     });
 
+    it('clears its own timer without removing another registration on startup failure', async () => {
+      jest.useFakeTimers();
+      const schedulerRegistry = createMockSchedulerRegistry();
+      schedulerRegistry.addInterval.mockImplementation(() => {
+        throw new Error('Duplicate interval');
+      });
+      const prisma = createMockPrisma();
+      const poller = createPoller({ prisma, schedulerRegistry });
+
+      await expect(poller.onModuleInit()).rejects.toThrow('Duplicate interval');
+      await jest.advanceTimersByTimeAsync(5000);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      await poller.stop();
+      expect(schedulerRegistry.deleteInterval).not.toHaveBeenCalled();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
     it('isolates timer poll failures and recovers on the next interval', async () => {
       jest.useFakeTimers();
       const prisma = createMockPrisma();
@@ -289,6 +306,139 @@ describe('OutboxPoller', () => {
         }),
       );
     });
+
+    it.each([
+      [new Error('broker\0error\0'), 'broker\\0error\\0'],
+      [Object.create(null), 'Unprintable error'],
+      [
+        Object.defineProperty(new Error(), 'message', {
+          get() {
+            throw new Error('cannot read message');
+          },
+        }),
+        'Unprintable error',
+      ],
+    ] as const)(
+      'records a safe error on publisher rejection (case %#)',
+      async (error, message) => {
+        const prisma = createMockPrisma([createRecord()]);
+        const onRetryScheduled = jest.fn();
+        const poller = createPoller({
+          prisma,
+          transport: { publish: jest.fn().mockRejectedValue(error) },
+          options: {
+            delivery: { mode: 'publisher' },
+            hooks: { onRetryScheduled },
+          },
+        });
+
+        await poller.poll();
+        const [strings, count, lastError] = prisma.$executeRaw.mock.calls[0];
+        expect(strings.join('')).toContain("SET status = 'PENDING'");
+        expect(count).toBe(1);
+        expect(lastError).toBe(message);
+        expect(onRetryScheduled.mock.calls[0][0].error.message).toBe(message);
+      },
+    );
+
+    it('does not spend the retry budget when a hook throws an unprintable value', async () => {
+      const prisma = createMockPrisma([createRecord({ maxRetries: 1 })]);
+      const publish = jest.fn().mockResolvedValue(undefined);
+      const poller = createPoller({
+        prisma,
+        transport: { publish },
+        options: {
+          delivery: { mode: 'publisher' },
+          hooks: {
+            onDispatchStart: () => {
+              throw Object.create(null);
+            },
+          },
+        },
+      });
+
+      await poller.poll();
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(prisma.$executeRaw.mock.calls[0][0].join('')).toContain(
+        "SET status = 'SENT'",
+      );
+    });
+
+    it('skips local delivery if the lease was lost during the start hook', async () => {
+      jest.useFakeTimers();
+      const prisma = createMockPrisma([createRecord()]);
+      prisma.$executeRaw.mockResolvedValueOnce(0);
+      const transport = createMockTransport();
+      const explorer = createMockExplorer({ 'order.created': [{}] });
+      const poller = createPoller({
+        prisma,
+        transport,
+        explorer,
+        options: {
+          lease: { duration: 300, heartbeatInterval: 100 },
+          hooks: {
+            onDispatchStart: () =>
+              new Promise((resolve) => setTimeout(resolve, 150)),
+          },
+        },
+      });
+      const pending = poller.poll();
+      await jest.advanceTimersByTimeAsync(150);
+      await pending;
+
+      expect(transport.dispatch).not.toHaveBeenCalled();
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$executeRaw.mock.calls[0][0].join('')).toContain(
+        'SET lease_expires_at = NOW()',
+      );
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it.each([0, 1])(
+      'waits for a pending renewal after the start hook before publishing (rows=%i)',
+      async (rows) => {
+        jest.useFakeTimers();
+        const prisma = createMockPrisma([createRecord()]);
+        let finish!: (count: number) => void;
+        prisma.$executeRaw.mockReturnValueOnce(
+          new Promise<number>((resolve) => {
+            finish = resolve;
+          }),
+        );
+        const publish = jest.fn().mockResolvedValue(undefined);
+        const hooks = {
+          onDispatchStart: () =>
+            new Promise<void>((resolve) => setTimeout(resolve, 150)),
+          onDispatchSuccess: jest.fn(),
+          onDispatchFailure: jest.fn(),
+          onRetryScheduled: jest.fn(),
+          onDeadLetter: jest.fn(),
+        };
+        const poller = createPoller({
+          prisma,
+          transport: { publish },
+          options: {
+            delivery: { mode: 'publisher' },
+            lease: { duration: 300, heartbeatInterval: 100 },
+            hooks,
+          },
+        });
+        const pending = poller.poll();
+        await jest.advanceTimersByTimeAsync(150);
+        expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+        expect(publish).not.toHaveBeenCalled();
+        finish(rows);
+        await pending;
+
+        expect(publish).toHaveBeenCalledTimes(rows);
+        expect(prisma.$executeRaw).toHaveBeenCalledTimes(1 + rows);
+        expect(hooks.onDispatchSuccess).toHaveBeenCalledTimes(rows);
+        expect(hooks.onDispatchFailure).not.toHaveBeenCalled();
+        expect(hooks.onRetryScheduled).not.toHaveBeenCalled();
+        expect(hooks.onDeadLetter).not.toHaveBeenCalled();
+        expect(jest.getTimerCount()).toBe(0);
+      },
+    );
 
     it('waits for an in-flight heartbeat and suppresses overlapping renewals before SENT', async () => {
       jest.useFakeTimers();
@@ -1346,24 +1496,30 @@ describe('OutboxPoller', () => {
     });
 
     it('should delete interval from SchedulerRegistry', async () => {
+      jest.useFakeTimers();
       const schedulerRegistry = createMockSchedulerRegistry();
       const poller = createPoller({ schedulerRegistry });
 
+      await poller.onModuleInit();
       await poller.onApplicationShutdown();
 
       expect(schedulerRegistry.deleteInterval).toHaveBeenCalledWith(
         'outbox-poll',
       );
+      expect(jest.getTimerCount()).toBe(0);
     });
 
     it('should not throw if interval was not registered', async () => {
+      jest.useFakeTimers();
       const schedulerRegistry = createMockSchedulerRegistry();
       schedulerRegistry.deleteInterval.mockImplementation(() => {
         throw new Error('No Interval was found');
       });
 
       const poller = createPoller({ schedulerRegistry });
+      await poller.onModuleInit();
       await expect(poller.onApplicationShutdown()).resolves.toBeUndefined();
+      expect(jest.getTimerCount()).toBe(0);
     });
 
     it('should wait for in-flight poll to complete before exiting', async () => {

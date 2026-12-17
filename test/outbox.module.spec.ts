@@ -1,5 +1,8 @@
-import { Global, Inject, Injectable, Module } from '@nestjs/common';
+import { Global, Inject, Injectable, Module, Scope } from '@nestjs/common';
+import { REQUEST } from '@nestjs/core';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
+import { EventEmitter } from 'node:events';
 import { OutboxModule } from '../src/outbox.module';
 import { OutboxEmitter } from '../src/outbox.emitter';
 import {
@@ -20,10 +23,16 @@ import type {
 import type { OutboxTransport } from '../src/interfaces/outbox-transport.interface';
 import type { OutboxTenantProvider } from '../src/interfaces/outbox-tenancy.interface';
 import { OutboxConfigurationError } from '../src/errors/outbox-configuration.error';
-import { OutboxPoller } from '../src';
+import {
+  LocalTransport,
+  OnOutboxEvent,
+  OutboxEvent,
+  OutboxPoller,
+} from '../src';
 
 const schemaInventory = {
   tableExists: true,
+  hasIdPrimaryKey: true,
   columns: [
     'id',
     'event_type',
@@ -83,6 +92,225 @@ class MockPrismaService {
 }
 
 describe('OutboxModule', () => {
+  describe('worker startup', () => {
+    class StartupEvent extends OutboxEvent {
+      static readonly eventType = 'startup';
+    }
+
+    @Injectable()
+    class RequestContext {
+      constructor(@Inject(REQUEST) readonly request: { tenantId: string }) {}
+      getTenantId() {
+        return this.request.tenantId;
+      }
+    }
+
+    it.each([Scope.REQUEST, Scope.TRANSIENT, Scope.DEFAULT])(
+      'rejects a non-singleton handler including indirect request dependencies (scope %s)',
+      async (scope) => {
+        @Injectable({ scope })
+        class Handler {
+          @OnOutboxEvent(StartupEvent)
+          run() {}
+        }
+        @Injectable()
+        class RequestHandler extends Handler {
+          constructor(readonly context: RequestContext) {
+            super();
+          }
+        }
+        const app = await Test.createTestingModule({
+          imports: [OutboxModule.forRoot({ prisma: mockPrisma })],
+          providers: [
+            RequestContext,
+            scope === Scope.DEFAULT ? RequestHandler : Handler,
+          ],
+        }).compile();
+        try {
+          await expect(app.init()).rejects.toMatchObject({
+            code: 'OUTBOX_INVALID_CONFIGURATION',
+            option: 'handler',
+          });
+          expect(app.get(SchedulerRegistry).getIntervals()).toEqual([]);
+        } finally {
+          await app.close().catch(() => undefined);
+        }
+      },
+    );
+
+    it.each(['tenant', 'publisher', 'options'])(
+      'rejects a worker that depends on request-scoped %s instead of starting without polling',
+      async (dependency) => {
+        @Injectable()
+        class RequestPublisher {
+          constructor(@Inject(REQUEST) readonly request: object) {}
+          async publish() {}
+        }
+        const registration =
+          dependency === 'tenant'
+            ? OutboxModule.forRoot({
+                prisma: mockPrisma,
+                tenancy: { provider: RequestContext },
+              })
+            : OutboxModule.forRootAsync({
+                inject: dependency === 'options' ? [REQUEST] : [],
+                useFactory: () => ({
+                  prisma: mockPrisma,
+                  delivery: {
+                    mode: dependency === 'publisher' ? 'publisher' : 'local',
+                  },
+                }),
+                transport:
+                  dependency === 'publisher' ? RequestPublisher : undefined,
+              });
+        const app = await Test.createTestingModule({
+          imports: [registration],
+        }).compile();
+        try {
+          await expect(app.init()).rejects.toMatchObject({
+            code: 'OUTBOX_INVALID_CONFIGURATION',
+            message: expect.stringContaining('request-scoped'),
+          });
+          expect(app.get(SchedulerRegistry).getIntervals()).toEqual([]);
+        } finally {
+          await app.close().catch(() => undefined);
+        }
+      },
+    );
+
+    it('leaves timers, notifications and manual polling inactive if module initialization fails', async () => {
+      const clientFactory = jest.fn(() => null);
+      const onPollStart = jest.fn();
+      @Injectable()
+      class FailingProvider {
+        constructor(readonly poller: OutboxPoller) {}
+        async onModuleInit() {
+          await this.poller.poll();
+          throw new Error('initialization failed');
+        }
+      }
+      const app = await Test.createTestingModule({
+        imports: [
+          OutboxModule.forRoot({
+            prisma: mockPrisma,
+            wakeup: { enabled: true, clientFactory },
+            hooks: { onPollStart },
+          }),
+        ],
+        providers: [FailingProvider],
+      }).compile();
+      try {
+        await expect(app.init()).rejects.toThrow('initialization failed');
+        await app.get(OutboxPoller).poll();
+        expect(app.get(SchedulerRegistry).getIntervals()).toEqual([]);
+        expect(onPollStart).not.toHaveBeenCalled();
+        expect(clientFactory).not.toHaveBeenCalled();
+      } finally {
+        await app.get(OutboxPoller).stop();
+        await app.close().catch(() => undefined);
+      }
+    });
+
+    it('starts LISTEN after module initialization and unregisters it on shutdown', async () => {
+      const trace: string[] = [];
+      const client = Object.assign(new EventEmitter(), {
+        connect: jest.fn(async () => {
+          trace.push('connect');
+        }),
+        query: jest.fn().mockResolvedValue(undefined),
+        end: jest.fn().mockResolvedValue(undefined),
+      });
+      @Injectable()
+      class Readiness {
+        async onModuleInit() {
+          await Promise.resolve();
+          trace.push('ready');
+        }
+      }
+      const prisma = {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([schemaInventory])
+          .mockResolvedValue([]),
+        $executeRaw: jest.fn(),
+      };
+      const app = await Test.createTestingModule({
+        imports: [
+          OutboxModule.forRootAsync({
+            useFactory: () => ({
+              prisma,
+              polling: { interval: 60_000 },
+              wakeup: { enabled: true, clientFactory: () => client },
+            }),
+          }),
+        ],
+        providers: [Readiness],
+      }).compile();
+      try {
+        await app.init();
+        expect(trace).toEqual(['ready', 'connect']);
+        expect(client.query).toHaveBeenCalledWith('LISTEN "outbox_events"');
+        client.emit('notification', { channel: 'outbox_events' });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+      } finally {
+        await app.close();
+      }
+      expect(client.end).toHaveBeenCalledTimes(1);
+      expect(client.listenerCount('notification')).toBe(0);
+    });
+
+    it('keeps a pre-bootstrap stop permanent for both triggers', async () => {
+      const clientFactory = jest.fn(() => null);
+      const app = await Test.createTestingModule({
+        imports: [
+          OutboxModule.forRootAsync({
+            useFactory: () => ({
+              prisma: mockPrisma,
+              wakeup: { enabled: true, clientFactory },
+            }),
+          }),
+        ],
+      }).compile();
+      try {
+        await app.get(OutboxPoller).stop();
+        await app.init();
+        expect(app.get(SchedulerRegistry).getIntervals()).toEqual([]);
+        expect(clientFactory).not.toHaveBeenCalled();
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('rejects inherited local dispatch as a publisher but accepts an explicit implementation', async () => {
+      class Empty extends LocalTransport {}
+      class Legacy extends LocalTransport {
+        async dispatch() {}
+      }
+      class Publisher extends LocalTransport {
+        async publish() {}
+      }
+      const compile = (transport: typeof Empty) =>
+        Test.createTestingModule({
+          imports: [
+            OutboxModule.forRoot({
+              prisma: mockPrisma,
+              transport,
+              delivery: { mode: 'publisher' },
+            }),
+          ],
+        }).compile();
+      await expect(compile(Empty)).rejects.toMatchObject({
+        code: 'OUTBOX_INVALID_CONFIGURATION',
+        option: 'transport',
+      });
+      for (const implementation of [Legacy, Publisher]) {
+        const app = await compile(implementation);
+        await app.close();
+      }
+    });
+  });
+
   it.each(['forRoot', 'forRootAsync'] as const)(
     'lets an application inject and stop the worker through %s',
     async (registration) => {
@@ -561,13 +789,14 @@ describe('OutboxModule', () => {
     it.each([
       ['transport', { transport: class UnsupportedTransport {} }],
       ['isGlobal', { isGlobal: false }],
+      ['tenantProvider', { tenantProvider: { getTenantId: () => 'tenant-1' } }],
       [
         'tenancy.provider',
         { tenancy: { provider: class UnsupportedTenantProvider {} } },
       ],
     ])(
       'rejects factory-owned async registration option %s',
-      async (_key, extra) => {
+      async (key, extra) => {
         await expect(
           Test.createTestingModule({
             imports: [
@@ -581,7 +810,11 @@ describe('OutboxModule', () => {
               }),
             ],
           }).compile(),
-        ).rejects.toThrow(/top-level async options/);
+        ).rejects.toMatchObject({
+          code: 'OUTBOX_INVALID_CONFIGURATION',
+          option: key,
+          message: expect.stringMatching(/top-level async options/),
+        });
       },
     );
 

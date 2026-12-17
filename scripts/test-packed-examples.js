@@ -45,14 +45,13 @@ function writeExamples(consumer) {
   );
   const prefixes = {
     local:
-      "import { Module } from '@nestjs/common';\nimport { PrismaModule, PrismaService, EmailService } from './support';\nimport { OrderService } from './emit';\nimport { OrderNotificationListener } from './handler';",
+      "import { PrismaModule, PrismaService, EmailService } from './support';\nimport { OrderService } from './emit';\nimport { OrderNotificationListener } from './handler';",
     event: '',
     'tenant-provider': '',
-    emit: "import { Injectable } from '@nestjs/common';\nimport { PrismaService, CreateOrderDto } from './support';\nimport { OrderCreatedEvent } from './event';",
+    emit: "import { PrismaService, CreateOrderDto } from './support';\nimport { OrderCreatedEvent } from './event';",
     handler:
-      "import { Injectable } from '@nestjs/common';\nimport { EmailService } from './support';\nimport { OrderCreatedEvent } from './event';",
-    publisher:
-      "import { Injectable } from '@nestjs/common';\nimport { KafkaProducer } from './support';",
+      "import { EmailService } from './support';\nimport { OrderCreatedEvent } from './event';",
+    publisher: "import { KafkaProducer } from './support';",
     async:
       "import { OutboxModule } from '@nestarc/outbox';\nimport { PrismaModule, PrismaService, ConfigModule, ConfigService, TenantContextModule, RequestTenantProvider, KafkaModule } from './support';\nimport { KafkaTransport } from './publisher';\nexport const registration =",
     tenant:

@@ -40,7 +40,7 @@ assert.equal(
 
 assert.match(readme, /Node 22 is the minimum supported runtime/);
 assert.match(readme, /\| 22\/24 \| 12\.0\.1\s+\| 12\.0\.1\s+\| 7\.10\.0/);
-assert.match(readme, /Node 26 is pre-LTS.*allowed-failure canary/s);
+assert.match(readme, /Node 26 runs only as an allowed-failure canary/);
 
 for (const [name, workflow] of [
   ['CI', ci],

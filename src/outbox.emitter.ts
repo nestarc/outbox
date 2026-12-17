@@ -16,6 +16,7 @@ import type {
   OutboxTenantProvider,
 } from './interfaces/outbox-tenancy.interface';
 import type { OutboxEvent } from './outbox.event';
+import { normalizeOutboxError } from './outbox-error-utils';
 import {
   OutboxEnvelopeError,
   type OutboxEnvelopeErrorReason,
@@ -48,6 +49,14 @@ const MAX_JSON_DEPTH = 100;
 // limit and JavaScript engines' practical variadic-call argument limit.
 const EMIT_MANY_CHUNK_SIZE = 1000;
 
+function isEvent(value: unknown): value is OutboxEvent {
+  const event = value as Partial<OutboxEvent> | null | undefined;
+  return (
+    typeof event?.getEventType === 'function' &&
+    typeof event.toPayload === 'function'
+  );
+}
+
 @Injectable()
 export class OutboxEmitter {
   private readonly logger = new Logger(OutboxEmitter.name);
@@ -79,15 +88,18 @@ export class OutboxEmitter {
     tx: PrismaTransactionClient,
     events: OutboxEmitManyEntry[],
   ): Promise<void> {
+    if (!Array.isArray(events)) {
+      this.invalid('events', 'invalid_type', 'Outbox events must be an array');
+    }
     if (events.length === 0) return;
 
-    // Validate the complete envelope before staging any row. This keeps the
-    // fallback path all-or-nothing even when a caller catches validation errors.
+    // Array.from visits holes that map would skip. Check all entry shapes
+    // before starting asynchronous tenant resolution or staging any rows.
+    const entries = Array.from(events, (entry, index) =>
+      this.normalizeEntry(entry, index),
+    );
     const rows = await Promise.all(
-      events.map((entry) => {
-        const normalized = this.normalizeEntry(entry);
-        return this.prepareRow(normalized.event, normalized.options);
-      }),
+      entries.map(({ event, options }) => this.prepareRow(event, options)),
     );
 
     if (tx.$executeRawUnsafe) {
@@ -197,15 +209,36 @@ export class OutboxEmitter {
     );
   }
 
-  private normalizeEntry(entry: OutboxEmitManyEntry): {
+  private normalizeEntry(
+    entry: OutboxEmitManyEntry,
+    index: number,
+  ): {
     event: OutboxEvent;
     options?: OutboxEmitOptions;
   } {
-    if ('event' in entry) {
-      return entry;
-    }
+    // A domain event can itself carry a payload property named "event".
+    if (isEvent(entry)) return { event: entry };
 
-    return { event: entry };
+    const event = entry?.event;
+    if (!isEvent(event)) {
+      return this.invalid(
+        `events[${index}]`,
+        'invalid_type',
+        `Outbox events[${index}] must be an event or an entry containing an event`,
+      );
+    }
+    const options = entry.options;
+    if (
+      options !== undefined &&
+      (!options || typeof options !== 'object' || Array.isArray(options))
+    ) {
+      return this.invalid(
+        `events[${index}].options`,
+        'invalid_type',
+        `Outbox events[${index}].options must be an object`,
+      );
+    }
+    return { event, options };
   }
 
   private async prepareRow(
@@ -694,7 +727,7 @@ export class OutboxEmitter {
     try {
       await hook(context);
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = normalizeOutboxError(error);
       this.logger.warn(`Outbox onEmit hook failed: ${err.message}`);
     }
   }

@@ -6,6 +6,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] — 2026-12-17
+
+### Added
+
+- Restore the benchmark on Prisma 7 with an isolated PostgreSQL container.
+  Report transaction overhead, delivery latency, backlog, worker scaling,
+  failure recovery and PostgreSQL costs for the packed library.
+
+### Fixed
+
+- Reject non-finite limits in `list()`, `listPage()`, and `purgeSent()` before
+  they can turn into an unbounded PostgreSQL query.
+- Start polling and LISTEN after all Nest modules finish `onModuleInit()`.
+  Fail startup for non-singleton handlers and workers with request-scoped
+  dependencies.
+- Wait for any pending lease renewal after `onDispatchStart` and skip delivery
+  when the worker has already lost its claim.
+- Preserve retry and terminal failure transitions for exceptions containing
+  NUL or values that cannot be converted to strings. Isolate hook failures
+  for these values too.
+- Reject `tenantProvider` in async factory results and reject publisher
+  transports that only inherit the default local dispatch implementation.
+- Validate every `emitMany()` entry before the first insert, including gaps
+  in sparse arrays. Accept domain events with their own `event` property.
+- Check the table selected by PostgreSQL's `search_path` and require a valid
+  single-column primary key on `id`. Point missing-table errors to the fresh
+  install SQL.
+
+### Documentation
+
+- Add a runnable adoption guide, delivery checks and measured benchmarks to
+  the README. Update the quick-start dependency and usage reference to 0.4.2.
+
 ## [0.4.1] — 2026-10-31
 
 ### Added

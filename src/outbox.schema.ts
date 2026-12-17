@@ -1,6 +1,9 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { OUTBOX_OPTIONS } from './outbox.constants';
-import { OutboxSchemaError } from './errors/outbox-schema.error';
+import {
+  MISSING_ID_PRIMARY_KEY,
+  OutboxSchemaError,
+} from './errors/outbox-schema.error';
 import type { OutboxOptions } from './interfaces/outbox-options.interface';
 
 export const REQUIRED_OUTBOX_SCHEMA_VERSION = '0.3.0';
@@ -55,6 +58,7 @@ const REQUIRED_CONSTRAINTS = [
 
 type SchemaInventoryRow = {
   tableExists: boolean;
+  hasIdPrimaryKey: boolean;
   columns: string[];
   indexes: string[];
   constraints: string[];
@@ -82,35 +86,38 @@ export class OutboxSchemaGuard implements OnModuleInit {
   }
 
   private async inspect(): Promise<void> {
+    // Resolve the same unqualified name used by runtime SQL. Its relation may
+    // live after the first schema in the connection's search_path.
     const rows = await this.options.prisma.$queryRaw<SchemaInventoryRow[]>`
+      WITH target AS (
+        SELECT to_regclass('outbox_events') AS relid
+      )
       SELECT
-        to_regclass('outbox_events') IS NOT NULL AS "tableExists",
-        COALESCE(
-          ARRAY(
-            SELECT column_name::text
-            FROM information_schema.columns
-            WHERE table_schema = current_schema()
-              AND table_name = 'outbox_events'
-          ),
-          ARRAY[]::text[]
+        target.relid IS NOT NULL AS "tableExists",
+        EXISTS (
+          SELECT 1
+          FROM pg_index i
+          JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+          WHERE i.indrelid = target.relid
+            AND i.indisprimary AND i.indisvalid AND i.indnkeyatts = 1
+            AND a.attname = 'id' AND a.attnotnull
+        ) AS "hasIdPrimaryKey",
+        ARRAY(
+          SELECT attname::text
+          FROM pg_attribute
+          WHERE attrelid = target.relid AND attnum > 0 AND NOT attisdropped
         ) AS columns,
-        COALESCE(
-          ARRAY(
-            SELECT indexname::text
-            FROM pg_indexes
-            WHERE schemaname = current_schema()
-              AND tablename = 'outbox_events'
-          ),
-          ARRAY[]::text[]
+        ARRAY(
+          SELECT c.relname::text
+          FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+          WHERE i.indrelid = target.relid AND i.indisvalid
         ) AS indexes,
-        COALESCE(
-          ARRAY(
-            SELECT conname::text
-            FROM pg_constraint
-            WHERE conrelid = to_regclass('outbox_events')
-          ),
-          ARRAY[]::text[]
+        ARRAY(
+          SELECT conname::text
+          FROM pg_constraint
+          WHERE conrelid = target.relid
         ) AS constraints
+      FROM target
     `;
     const inventory = rows[0];
     if (!inventory) {
@@ -130,6 +137,7 @@ export class OutboxSchemaGuard implements OnModuleInit {
         (name) => !inventory.constraints.includes(name),
       ).map((name) => `constraint:${name}`),
     ];
+    if (!inventory.hasIdPrimaryKey) missing.push(MISSING_ID_PRIMARY_KEY);
     if (!inventory.tableExists || missing.length > 0) {
       throw new OutboxSchemaError(
         REQUIRED_OUTBOX_SCHEMA_VERSION,

@@ -31,6 +31,8 @@ import type { OutboxRecord } from './interfaces/outbox-record.interface';
 import type { OutboxPublisher } from './interfaces/outbox-publisher.interface';
 import type { OutboxTransport } from './interfaces/outbox-transport.interface';
 import { OutboxExplorer } from './outbox.explorer';
+import { OutboxBootstrap } from './outbox.bootstrap';
+import { normalizeOutboxError } from './outbox-error-utils';
 import {
   type ClaimedOutboxRecord,
   parseClaimedOutboxRecord,
@@ -49,10 +51,11 @@ export interface OutboxStopOptions {
 }
 
 interface LeaseHeartbeat {
+  waitForRenewal(): Promise<boolean>;
   stop(): Promise<boolean>;
 }
 
-type DispatchResult = 'dispatched' | 'no-handler' | 'lost-claim';
+type DispatchResult = 'dispatched' | 'no-handler';
 type FailureTransition = 'retry' | 'dead-letter' | 'lost-claim';
 
 function hasPublish(transport: unknown): transport is OutboxPublisher {
@@ -74,6 +77,10 @@ function hasDispatch(transport: unknown): transport is OutboxTransport {
 @Injectable()
 export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(OutboxPoller.name);
+  @Optional()
+  @Inject(OutboxBootstrap)
+  private readonly bootstrap?: OutboxBootstrap;
+  private pollTimer?: ReturnType<typeof setInterval>;
   private isShuttingDown = false;
   private activeCount = 0;
   private pollInFlight = 0;
@@ -123,13 +130,29 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
 
   async onModuleInit(): Promise<void> {
     if (this.schemaGuard) await this.schemaGuard.assertCompatible();
-    if (!this.pollingEnabled || this.isShuttingDown) return;
+    if (this.bootstrap) {
+      this.bootstrap.startPolling = () => this.startPolling();
+    } else {
+      this.startPolling();
+    }
+  }
+
+  private startPolling(): boolean {
+    if (!this.pollingEnabled || this.isShuttingDown) return false;
+    if (this.pollTimer) return true;
 
     const interval = setInterval(() => this.requestPoll(), this.interval);
-    this.schedulerRegistry.addInterval(POLL_INTERVAL_NAME, interval);
+    try {
+      this.schedulerRegistry.addInterval(POLL_INTERVAL_NAME, interval);
+      this.pollTimer = interval;
+    } catch (error) {
+      clearInterval(interval);
+      throw error;
+    }
     this.logger.log(
       `Outbox poller started (interval: ${this.interval}ms, batch: ${this.batchSize})`,
     );
+    return true;
   }
 
   async onApplicationShutdown(): Promise<void> {
@@ -157,10 +180,14 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
     this.isShuttingDown = true;
     this.pollRerunRequested = false;
 
-    try {
-      this.schedulerRegistry.deleteInterval(POLL_INTERVAL_NAME);
-    } catch {
-      // Interval might not exist if polling was disabled
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = undefined;
+      try {
+        this.schedulerRegistry.deleteInterval(POLL_INTERVAL_NAME);
+      } catch {
+        // ScheduleModule may have already removed the interval.
+      }
     }
 
     const coordinator = this.pollCoordinator;
@@ -198,13 +225,13 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
     if (!coordinator || alreadyRunning) return;
 
     void coordinator.catch((error: unknown) => {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = normalizeOutboxError(error);
       this.logger.warn(`Outbox background poll failed: ${err.message}`);
     });
   }
 
   private schedulePoll(): Promise<void> | null {
-    if (this.isShuttingDown) return null;
+    if (this.isShuttingDown || (this.bootstrap && !this.pollTimer)) return null;
 
     if (this.pollCoordinator) {
       this.pollRerunRequested = true;
@@ -296,18 +323,20 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
     const startedAt = Date.now();
     const heartbeat = this.startLeaseHeartbeat(record);
     try {
-      let dispatchResult: DispatchResult;
-      let dispatchError: Error | null = null;
+      let dispatchResult: DispatchResult | 'failed';
+      let dispatchError: unknown;
       try {
         await this.runHook(
           'onDispatchStart',
           this.createDispatchContext(record),
         );
+        // A slow hook can outlive the claim. Check any renewal it overlapped
+        // before starting side effects, keeping the heartbeat active.
+        if (!(await heartbeat.waitForRenewal())) return;
         dispatchResult = await this.dispatchRecord(record);
       } catch (error) {
-        dispatchResult = 'lost-claim';
-        dispatchError =
-          error instanceof Error ? error : new Error(String(error));
+        dispatchResult = 'failed';
+        dispatchError = error;
       }
 
       const leaseHealthy = await heartbeat.stop();
@@ -318,8 +347,12 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
         return;
       }
 
-      if (dispatchError) {
-        await this.transitionFailure(record, dispatchError, startedAt);
+      if (dispatchResult === 'failed') {
+        await this.transitionFailure(
+          record,
+          normalizeOutboxError(dispatchError),
+          startedAt,
+        );
         return;
       }
 
@@ -338,7 +371,7 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
         return;
       }
 
-      if (dispatchResult === 'dispatched' && (await this.markSent(record))) {
+      if (await this.markSent(record)) {
         await this.runHook('onDispatchSuccess', {
           ...this.createDispatchContext(record),
           durationMs: Date.now() - startedAt,
@@ -587,7 +620,7 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
         consecutiveFailures = 0;
       } catch (error) {
         consecutiveFailures++;
-        const err = error instanceof Error ? error : new Error(String(error));
+        const err = normalizeOutboxError(error);
         this.logger.warn(
           `Lease heartbeat failed for event ${record.id} ` +
             `(${consecutiveFailures}/${this.heartbeatFailureTolerance + 1}): ${err.message}`,
@@ -606,14 +639,19 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
     }, this.heartbeatInterval);
     interval.unref?.();
 
+    const waitForRenewal = async (): Promise<boolean> => {
+      if (inFlight) await inFlight;
+      return healthy;
+    };
+
     return {
-      stop: async (): Promise<boolean> => {
+      waitForRenewal,
+      stop: (): Promise<boolean> => {
         if (!stopped) {
           stopped = true;
           clearInterval(interval);
         }
-        if (inFlight) await inFlight;
-        return healthy;
+        return waitForRenewal();
       },
     };
   }
@@ -782,7 +820,7 @@ export class OutboxPoller implements OnModuleInit, OnApplicationShutdown {
     try {
       await hook(context as never);
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = normalizeOutboxError(error);
       this.logger.warn(`Outbox ${String(name)} hook failed: ${err.message}`);
     }
   }

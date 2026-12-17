@@ -18,11 +18,11 @@ module.exports = [
     ],
   },
   {
-    files: ['src/**/*.ts', 'test/**/*.ts'],
+    files: ['src/**/*.ts', 'test/**/*.ts', 'bench/*.ts'],
     languageOptions: {
       parser: typescriptParser,
       parserOptions: {
-        project: 'tsconfig.json',
+        project: ['tsconfig.json', 'bench/tsconfig.json'],
         sourceType: 'module',
       },
       globals: {
@@ -40,5 +40,13 @@ module.exports = [
       'no-undef': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
     },
+  },
+  {
+    files: ['bench/*.js'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: globals.node,
+    },
+    rules: eslint.configs.recommended.rules,
   },
 ];

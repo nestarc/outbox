@@ -13,6 +13,7 @@ import type { OutboxOptions } from './interfaces/outbox-options.interface';
 import { parsePersistedOutboxRecord } from './outbox-invariants';
 import type { OutboxRecord } from './interfaces/outbox-record.interface';
 import { OutboxCursorError } from './errors/outbox-cursor.error';
+import { OutboxConfigurationError } from './errors/outbox-configuration.error';
 
 const DEFAULT_ADMIN_LIMIT = 50;
 const MAX_ADMIN_LIMIT = 500;
@@ -343,9 +344,8 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
   async retryMany(ids: string[]): Promise<number> {
     if (ids.length === 0) return 0;
 
-    // Duplicates are removed before chunking. Each chunk is independently
-    // committed by the supplied Prisma client; if a later chunk fails, callers
-    // may safely retry the complete request because only FAILED rows qualify.
+    // Chunks commit independently. A previously retried row can fail again
+    // before a caller resumes, so replaying the full list can requeue it twice.
     const uniqueIds = [...new Set(ids)];
     let updated = 0;
     for (
@@ -609,6 +609,10 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
 
   private normalizeLimit(limit: number | undefined): number {
     if (limit === undefined) return DEFAULT_ADMIN_LIMIT;
+    // Prisma binds NaN as NULL, which makes PostgreSQL LIMIT unbounded.
+    if (!Number.isFinite(limit)) {
+      throw new OutboxConfigurationError('limit', 'must be a finite number');
+    }
     return Math.min(Math.max(Math.trunc(limit), 1), MAX_ADMIN_LIMIT);
   }
 

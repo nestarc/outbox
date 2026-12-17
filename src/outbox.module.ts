@@ -16,6 +16,7 @@ import {
   OutboxTenantAdminService,
 } from './outbox.admin.service';
 import { OutboxEmitter } from './outbox.emitter';
+import { OutboxBootstrap } from './outbox.bootstrap';
 import { OutboxExplorer } from './outbox.explorer';
 import { OutboxListener } from './outbox.listener';
 import { OutboxPoller } from './outbox.poller';
@@ -78,6 +79,7 @@ export class OutboxModule {
         OutboxOperatorService,
         OutboxTenantAdminService,
         OutboxSchemaGuard,
+        OutboxBootstrap,
         OutboxEmitter,
         OutboxPoller,
         OutboxListener,
@@ -123,6 +125,7 @@ export class OutboxModule {
         OutboxOperatorService,
         OutboxTenantAdminService,
         OutboxSchemaGuard,
+        OutboxBootstrap,
         OutboxEmitter,
         OutboxPoller,
         OutboxListener,
@@ -231,16 +234,25 @@ export class OutboxModule {
     runtimeOptions: OutboxAsyncRuntimeOptions,
   ): OutboxOptions {
     const candidate = runtimeOptions as OutboxOptions;
-    if (
-      candidate &&
-      (Object.prototype.hasOwnProperty.call(candidate, 'transport') ||
-        Object.prototype.hasOwnProperty.call(candidate, 'isGlobal') ||
-        (candidate.tenancy &&
-          Object.prototype.hasOwnProperty.call(candidate.tenancy, 'provider')))
-    ) {
-      throw new Error(
-        'OutboxModule.forRootAsync requires transport, tenantProvider, and isGlobal to be registered as top-level async options',
-      );
+    if (candidate && typeof candidate === 'object') {
+      for (const key of ['transport', 'tenantProvider', 'isGlobal']) {
+        if (key in candidate) {
+          throw new OutboxConfigurationError(
+            key,
+            'must be registered in the top-level async options of OutboxModule.forRootAsync',
+          );
+        }
+      }
+      if (
+        candidate.tenancy &&
+        typeof candidate.tenancy === 'object' &&
+        'provider' in candidate.tenancy
+      ) {
+        throw new OutboxConfigurationError(
+          'tenancy.provider',
+          'must be registered as tenantProvider in the top-level async options of OutboxModule.forRootAsync',
+        );
+      }
     }
 
     return validateOutboxOptions(candidate);

@@ -3,6 +3,8 @@
 
 # Local documentation and working notes
 /docs/
+/bench/latest.json
+/bench/smoke.json
 
 # Logs
 logs

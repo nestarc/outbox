@@ -68,6 +68,7 @@ export interface OutboxAsyncRuntimeOptions extends Omit<
   'isGlobal' | 'tenancy' | 'transport'
 > {
   tenancy?: Omit<OutboxTenancyOptions, 'provider'> & { provider?: never };
+  tenantProvider?: never;
   isGlobal?: never;
   transport?: never;
 }

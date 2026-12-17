@@ -1,6 +1,6 @@
 {
   "name": "@nestarc/outbox",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Transactional outbox for NestJS, Prisma, and PostgreSQL with atomic event writes, local handlers, pluggable broker publishing, retries, and tenant-scoped administration.",
   "license": "MIT",
   "author": "nestarc",
@@ -49,9 +49,12 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "bench": "npm run build && npm run prisma:generate && tsc -p bench/tsconfig.json && ts-node --transpile-only bench/outbox.bench.ts",
+    "bench:smoke": "npm run bench -- --smoke && node bench/report.js bench/smoke.json",
+    "bench:report": "node bench/report.js",
     "clean": "rimraf dist coverage",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"bench/*.{ts,js}\"",
+    "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\" \"bench/*.{ts,js}\"",
     "test": "jest --selectProjects unit",
     "test:watch": "jest --selectProjects unit --watch",
     "test:cov": "node scripts/test-critical-coverage.js",

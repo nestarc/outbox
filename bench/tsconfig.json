@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "allowImportingTsExtensions": true,
+    "paths": { "@nestarc/outbox": ["./dist/index.d.ts"] }
+  },
+  "include": ["*.ts"]
+}
