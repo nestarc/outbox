@@ -12,6 +12,8 @@ import { OutboxConfigurationError } from './errors/outbox-configuration.error';
 import type { OutboxOptions } from './interfaces/outbox-options.interface';
 import type { OutboxNotificationClient } from './interfaces/outbox-wakeup.interface';
 import { OutboxPoller } from './outbox.poller';
+import { OutboxBootstrap } from './outbox.bootstrap';
+import { normalizeOutboxError } from './outbox-error-utils';
 import { OutboxSchemaGuard } from './outbox.schema';
 
 const DEFAULT_WAKEUP_CHANNEL = 'outbox_events';
@@ -38,6 +40,9 @@ const nodeRequire = createRequire(__filename);
 @Injectable()
 export class OutboxListener implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(OutboxListener.name);
+  @Optional()
+  @Inject(OutboxBootstrap)
+  private readonly bootstrap?: OutboxBootstrap;
   private activeConnection: ListenerConnection | null = null;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private reconnectAttempt = 0;
@@ -61,15 +66,20 @@ export class OutboxListener implements OnModuleInit, OnApplicationShutdown {
       );
     }
     if (this.schemaGuard) await this.schemaGuard.assertCompatible();
-    if (!this.options.wakeup?.enabled) {
-      return;
+    if (!this.options.wakeup?.enabled) return;
+    if (this.bootstrap) {
+      this.bootstrap.startListening = () => this.startListening();
+    } else {
+      await this.startListening();
     }
+  }
 
+  private async startListening(): Promise<void> {
     try {
       await this.connect();
       this.reconnectAttempt = 0;
     } catch (error: unknown) {
-      const err = this.toError(error);
+      const err = normalizeOutboxError(error);
       this.logger.warn(
         `Outbox LISTEN/NOTIFY initial connection unavailable; continuing with polling fallback: ${err.message}`,
       );
@@ -146,7 +156,7 @@ export class OutboxListener implements OnModuleInit, OnApplicationShutdown {
         this.poller.requestPoll();
       },
       errorHandler: (error) => {
-        this.handleDisconnect(connection, 'error', this.toError(error));
+        this.handleDisconnect(connection, 'error', normalizeOutboxError(error));
       },
       endHandler: () => {
         this.handleDisconnect(connection, 'end');
@@ -244,7 +254,7 @@ export class OutboxListener implements OnModuleInit, OnApplicationShutdown {
       this.logger.log('Outbox LISTEN/NOTIFY connection restored');
       this.reconnectAttempt = 0;
     } catch (error: unknown) {
-      const err = this.toError(error);
+      const err = normalizeOutboxError(error);
       this.logger.warn(`Outbox LISTEN/NOTIFY reconnect failed: ${err.message}`);
       this.scheduleReconnect();
     }
@@ -299,7 +309,7 @@ export class OutboxListener implements OnModuleInit, OnApplicationShutdown {
       remove('end', connection.endHandler);
     } catch (error: unknown) {
       this.logger.warn(
-        `Outbox LISTEN/NOTIFY listener cleanup failed: ${this.toError(error).message}`,
+        `Outbox LISTEN/NOTIFY listener cleanup failed: ${normalizeOutboxError(error).message}`,
       );
     }
   }
@@ -312,7 +322,7 @@ export class OutboxListener implements OnModuleInit, OnApplicationShutdown {
       await client.end();
     } catch (error: unknown) {
       this.logger.warn(
-        `Outbox LISTEN/NOTIFY client close failed during ${reason}: ${this.toError(error).message}`,
+        `Outbox LISTEN/NOTIFY client close failed during ${reason}: ${normalizeOutboxError(error).message}`,
       );
     }
   }
@@ -323,9 +333,5 @@ export class OutboxListener implements OnModuleInit, OnApplicationShutdown {
 
   private quoteIdentifier(identifier: string): string {
     return `"${identifier.replace(/"/g, '""')}"`;
-  }
-
-  private toError(error: unknown): Error {
-    return error instanceof Error ? error : new Error(String(error));
   }
 }

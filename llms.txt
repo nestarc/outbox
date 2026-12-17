@@ -4,7 +4,7 @@
 
 ## Version and reading order
 
-This documentation describes 0.4.1. Use the documentation shipped with the installed package or the exact source revision being used. Install a local tarball to verify uncommitted changes; an npm install uses the published artifact.
+This documentation describes 0.4.2. Use the documentation shipped with the installed package or the exact source revision being used. Install a local tarball to verify uncommitted changes.
 
 - [README](README.md): supported environment, SQL setup, minimal integration, release status, and migration notes.
 - [Usage reference](USAGE.md): configuration, tenant boundaries, administration, retries, delivery guarantees, and shutdown.

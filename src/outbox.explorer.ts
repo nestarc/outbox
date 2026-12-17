@@ -1,6 +1,7 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { OUTBOX_EVENT_METADATA } from './outbox.constants';
+import { OutboxConfigurationError } from './errors/outbox-configuration.error';
 import type { OutboxHandler } from './interfaces/outbox-handler.interface';
 
 @Injectable()
@@ -33,6 +34,12 @@ export class OutboxExplorer implements OnModuleInit {
           prototype[methodName],
         );
         if (!eventTypes || eventTypes.length === 0) continue;
+        if (wrapper.isTransient || !wrapper.isDependencyTreeStatic()) {
+          throw new OutboxConfigurationError(
+            'handler',
+            `${instance.constructor.name}.${methodName} must be a singleton without request-scoped dependencies`,
+          );
+        }
 
         const handler: OutboxHandler = {
           instance: instance as Record<string, any>,

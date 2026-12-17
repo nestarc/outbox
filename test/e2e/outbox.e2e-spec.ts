@@ -3,6 +3,7 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import { AsyncLocalStorage } from 'async_hooks';
 import { Test } from '@nestjs/testing';
+import { SchedulerRegistry } from '@nestjs/schedule';
 import { Injectable, type INestApplication } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Client } from 'pg';
@@ -22,6 +23,9 @@ import type { OutboxRecord } from '../../src/interfaces/outbox-record.interface'
 import type { OutboxTenantProvider } from '../../src/interfaces/outbox-tenancy.interface';
 import { OutboxSchemaGuard } from '../../src/outbox.schema';
 import { LocalTransport } from '../../src/transports/local.transport';
+import { registerAdminMaintenance } from './maintenance-admin';
+import { registerDeliveryMaintenance } from './maintenance-delivery';
+import { registerEmitterMaintenance } from './maintenance-emitter';
 
 // --- Test event ---
 class OrderCreatedEvent extends OutboxEvent {
@@ -234,6 +238,76 @@ describe('Outbox E2E', () => {
 
   beforeEach(async () => {
     await prisma.$executeRawUnsafe('TRUNCATE outbox_events');
+  });
+
+  registerAdminMaintenance(() => prisma);
+  registerDeliveryMaintenance(() => prisma);
+  registerEmitterMaintenance(() => prisma);
+
+  it('leaves backlog untouched until local handler initialization completes', async () => {
+    await prisma.$executeRaw`
+      INSERT INTO outbox_events (event_type, payload) VALUES ('order.created', '{}')
+    `;
+    const clientFactory = jest.fn(() => null);
+    const deliveries: boolean[] = [];
+    let finishInit!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      finishInit = resolve;
+    });
+    let initializing!: () => void;
+    const started = new Promise<void>((resolve) => {
+      initializing = resolve;
+    });
+    @Injectable()
+    class SlowHandler {
+      private ready = false;
+      async onModuleInit() {
+        initializing();
+        await waiting;
+        this.ready = true;
+      }
+      @OnOutboxEvent(OrderCreatedEvent)
+      handle() {
+        deliveries.push(this.ready);
+      }
+    }
+    const app = await Test.createTestingModule({
+      imports: [
+        OutboxModule.forRoot({
+          prisma,
+          polling: { interval: 60_000 },
+          wakeup: { enabled: true, clientFactory },
+        }),
+      ],
+      providers: [SlowHandler],
+    }).compile();
+    const poller = app.get(OutboxPoller);
+    const status = () => prisma.$queryRaw`SELECT status FROM outbox_events`;
+    const init = app.init();
+    try {
+      await withTimeout(
+        Promise.race([started, init]),
+        'handler initialization',
+      );
+      expect(app.get(SchedulerRegistry).getIntervals()).toEqual([]);
+      expect(clientFactory).not.toHaveBeenCalled();
+      poller.requestPoll();
+      await poller.poll();
+      expect(await status()).toEqual([{ status: 'PENDING' }]);
+      finishInit();
+      await init;
+      expect(app.get(SchedulerRegistry).getIntervals()).toContain(
+        'outbox-poll',
+      );
+      expect(clientFactory).toHaveBeenCalledTimes(1);
+      await poller.poll();
+      expect(deliveries).toEqual([true]);
+      expect(await status()).toEqual([{ status: 'SENT' }]);
+    } finally {
+      finishInit();
+      await init.catch(() => undefined);
+      await app.close();
+    }
   });
 
   it('should apply the complete table and index migration', async () => {

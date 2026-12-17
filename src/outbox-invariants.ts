@@ -230,7 +230,10 @@ export function validateDeliveryTransport(
   }
 
   if (mode === 'publisher') {
-    if (transport?.constructor === LocalTransport) {
+    if (
+      typeof candidate.publish !== 'function' &&
+      candidate.dispatch === LocalTransport.prototype.dispatch
+    ) {
       throw new OutboxConfigurationError(
         'transport',
         'must not use the default LocalTransport when delivery.mode is publisher',

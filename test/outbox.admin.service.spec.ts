@@ -52,6 +52,56 @@ function createService(prisma = createMockPrisma()): {
 }
 
 describe('OutboxAdminService', () => {
+  it.each([NaN, Infinity, -Infinity, null, '25'])(
+    'rejects invalid list and purge limit %p before any operator or tenant SQL',
+    async (input) => {
+      const { service, prisma } = createService();
+      const tenant = new OutboxTenantAdminService({ prisma }).forTenant(
+        'tenant-a',
+      );
+      const limit = input as number;
+      const error = { code: 'OUTBOX_INVALID_CONFIGURATION', option: 'limit' };
+      for (const admin of [service, tenant]) {
+        await expect(admin.list({ limit })).rejects.toMatchObject(error);
+        await expect(admin.listPage({ limit })).rejects.toMatchObject(error);
+        await expect(
+          admin.purgeSent({ before: now, limit }),
+        ).rejects.toMatchObject(error);
+      }
+      expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+      expect(prisma.$executeRawUnsafe).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [undefined, 50],
+    [0, 1],
+    [1, 1],
+    [9.8, 9],
+    [500, 500],
+    [501, 500],
+  ] as const)(
+    'normalizes operator and tenant limit %p to %i',
+    async (limit, normalized) => {
+      const { service, prisma } = createService();
+      const tenant = new OutboxTenantAdminService({ prisma }).forTenant(
+        'tenant-a',
+      );
+      prisma.$queryRawUnsafe.mockResolvedValue([]);
+      for (const admin of [service, tenant]) {
+        await admin.list({ limit });
+        await admin.listPage({ limit });
+        await admin.purgeSent({ before: now, limit });
+      }
+      expect(
+        prisma.$queryRawUnsafe.mock.calls.map((args) => args.at(-1)),
+      ).toEqual([normalized, normalized + 1, normalized, normalized + 1]);
+      expect(
+        prisma.$executeRawUnsafe.mock.calls.map((args) => args[2]),
+      ).toEqual([normalized, normalized]);
+    },
+  );
+
   it.each(['retry', 'markFailed'] as const)(
     'rejects an unknown %s CAS result instead of claiming success',
     async (method) => {
@@ -477,7 +527,7 @@ describe('OutboxAdminService', () => {
     expect(secondValues).toEqual([ids[10_000], 'FAILED']);
   });
 
-  it('documents retryMany partial failure as retry-safe independent chunks', async () => {
+  it('rejects retryMany if a later chunk fails after an earlier one succeeds', async () => {
     const { service, prisma } = createService();
     const ids = Array.from(
       { length: 10_001 },

@@ -17,6 +17,7 @@ function createExplorer(
     token: h.instance.constructor,
     name: h.instance.constructor.name,
     isAlias: false,
+    isDependencyTreeStatic: () => true,
   }));
 
   const mockDiscovery: Partial<DiscoveryService> = {

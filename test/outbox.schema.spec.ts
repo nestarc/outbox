@@ -5,6 +5,7 @@ import {
 
 const currentInventory = {
   tableExists: true,
+  hasIdPrimaryKey: true,
   columns: [
     'id',
     'event_type',
@@ -84,6 +85,7 @@ describe('OutboxSchemaGuard', () => {
     await expect(guard.onModuleInit()).rejects.toMatchObject({
       name: 'OutboxSchemaError',
       code: 'OUTBOX_SCHEMA_MISMATCH',
+      message: expect.stringContaining('src/sql/upgrade-to-current.sql'),
       requiredVersion: REQUIRED_OUTBOX_SCHEMA_VERSION,
       actualVersion: '0.2.x',
       missing: expect.arrayContaining([
@@ -93,9 +95,23 @@ describe('OutboxSchemaGuard', () => {
     });
   });
 
-  it('diagnoses a missing table with an actionable upgrade path', async () => {
+  it('reports a missing id primary key separately from named checks and indexes', async () => {
+    const { guard } = createGuard({
+      ...currentInventory,
+      hasIdPrimaryKey: false,
+    });
+    await expect(guard.onModuleInit()).rejects.toMatchObject({
+      code: 'OUTBOX_SCHEMA_MISMATCH',
+      actualVersion: 'incomplete-current',
+      missing: ['constraint:PRIMARY KEY (id)'],
+      message: expect.stringContaining('restore PRIMARY KEY (id)'),
+    });
+  });
+
+  it('points to the fresh installation script for a missing table', async () => {
     const { guard } = createGuard({
       tableExists: false,
+      hasIdPrimaryKey: false,
       columns: [],
       indexes: [],
       constraints: [],
@@ -104,6 +120,7 @@ describe('OutboxSchemaGuard', () => {
     await expect(guard.onModuleInit()).rejects.toMatchObject({
       actualVersion: 'missing',
       missing: ['table:outbox_events'],
+      message: expect.stringContaining('src/sql/create-outbox-table.sql'),
     });
   });
 });

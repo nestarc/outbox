@@ -351,6 +351,18 @@ describe('OutboxEmitter', () => {
       );
     });
 
+    it('isolates onEmit rejections even when the reason cannot be stringified', async () => {
+      const onEmit = jest.fn().mockRejectedValue(Object.create(null));
+      const emitter = createEmitter({ hooks: { onEmit } });
+      const tx = createMockTx();
+
+      await expect(
+        emitter.emit(tx, new OrderPaidEvent('order-1')),
+      ).resolves.toBeUndefined();
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(onEmit).toHaveBeenCalledTimes(1);
+    });
+
     it('observes an attempted emit before a caller-owned transaction rolls back', async () => {
       const observations: string[] = [];
       const emitter = createEmitter({
@@ -493,6 +505,99 @@ describe('OutboxEmitter', () => {
   });
 
   describe('emitMany', () => {
+    it('rejects a non-array batch before staging SQL', async () => {
+      const tx = createMockTx();
+      await expect(
+        createEmitter().emitMany(tx, null as never),
+      ).rejects.toMatchObject({
+        code: 'OUTBOX_INVALID_ENVELOPE',
+        field: 'events',
+      });
+      expect(tx.$executeRawUnsafe).not.toHaveBeenCalled();
+      expect(tx.$executeRaw).not.toHaveBeenCalled();
+    });
+
+    it('keeps an event payload field named event in plain and wrapped entries', async () => {
+      class AuditEvent extends OutboxEvent {
+        static readonly eventType = 'audit';
+        readonly event = 'login';
+      }
+      const tx = createMockTx();
+      await createEmitter().emitMany(tx, [
+        new AuditEvent(),
+        { event: new AuditEvent(), options: { tenantId: 'tenant-1' } },
+      ]);
+
+      const [, ...values] = tx.$executeRawUnsafe.mock.calls[0];
+      expect(values.slice(0, 4)).toEqual([
+        'audit',
+        '{"event":"login"}',
+        5,
+        null,
+      ]);
+      expect(values.slice(12, 16)).toEqual([
+        'audit',
+        '{"event":"login"}',
+        5,
+        'tenant-1',
+      ]);
+    });
+
+    it.each([
+      ['bulk', 1000],
+      ['fallback', 1],
+    ] as const)(
+      'rejects a hole before the first %s insert',
+      async (mode, hole) => {
+        const onEmit = jest.fn();
+        const emitter = createEmitter({
+          hooks: { onEmit },
+          wakeup: { enabled: true },
+        });
+        const tx = createMockTx();
+        if (mode === 'fallback') tx.$executeRawUnsafe = undefined as never;
+        const entries = Array.from(
+          { length: hole },
+          () => new OrderPaidEvent('order-1'),
+        );
+        entries.length++;
+
+        await expect(emitter.emitMany(tx, entries)).rejects.toMatchObject({
+          code: 'OUTBOX_INVALID_ENVELOPE',
+          reason: 'invalid_type',
+          field: `events[${hole}]`,
+        });
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
+        if (mode === 'bulk')
+          expect(tx.$executeRawUnsafe).not.toHaveBeenCalled();
+        expect(onEmit).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      [null, 'events[1]'],
+      [undefined, 'events[1]'],
+      [42, 'events[1]'],
+      [{ event: {} }, 'events[1]'],
+      [
+        { event: new OrderPaidEvent('order-1'), options: [] },
+        'events[1].options',
+      ],
+    ])(
+      'rejects malformed batch entry %p with its index',
+      async (entry, field) => {
+        const tx = createMockTx();
+        await expect(
+          createEmitter().emitMany(tx, [
+            new OrderPaidEvent('order-1'),
+            entry as never,
+          ]),
+        ).rejects.toMatchObject({ code: 'OUTBOX_INVALID_ENVELOPE', field });
+        expect(tx.$executeRawUnsafe).not.toHaveBeenCalled();
+        expect(tx.$executeRaw).not.toHaveBeenCalled();
+      },
+    );
+
     it('should insert multiple events with a single bulk query when supported', async () => {
       const emitter = createEmitter();
       const tx = createMockTx();
