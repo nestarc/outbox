@@ -27,12 +27,12 @@ The [sample app](examples/quick-start/README.md) records an order confirmation i
 
 Use Node 22 or 24, npm, Git and Docker Compose. Run this block in Bash or Zsh with local port `5434` free. It removes the temporary database when the demo exits.
 
-The commands require the `v0.4.2` Git tag and npm package. To test a checkout before publication, follow the [local tarball instructions](examples/quick-start/README.md#copy-and-run).
+The commands require the `v0.5.0` Git tag and npm package. To test a checkout before publication, follow the [local tarball instructions](examples/quick-start/README.md#copy-and-run).
 
 ```bash
 (
   set -e
-  git clone --depth 1 --branch v0.4.2 https://github.com/nestarc/outbox.git outbox-demo
+  git clone --depth 1 --branch v0.5.0 https://github.com/nestarc/outbox.git outbox-demo
   cd outbox-demo/examples/quick-start
   npm install --strict-peer-deps
   docker compose -p outbox-quick-start up -d --wait
@@ -525,6 +525,12 @@ Node 22 is the minimum supported runtime. CI tests Node 22 and 24 against Postgr
 | 22/24 | 12.0.1  | 12.0.1   | 7.10.0 | Source and installed package on both         |
 
 These are the combinations CI checks within the declared peer ranges. Node 26 runs only as an allowed-failure canary and is outside the supported matrix.
+
+## Upgrading to 0.5.0
+
+The existing 0.4.x schema and manual retries keep working. For [conditional tenant retries](USAGE.md#conditional-tenant-retry), apply the optional failure-token migration once before accepting approvals. A failure already in the queue at migration time remains eligible for manual retry only.
+
+Admin reads, date filters and `purgeSent()` now honor absolute timestamps across PostgreSQL session time zones. Review any application-side offset adjustments before enabling scheduled purges.
 
 ## Upgrading to 0.4.0
 

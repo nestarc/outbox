@@ -1,6 +1,6 @@
 # @nestarc/outbox usage and API reference
 
-This reference describes **0.4.2**. Read `USAGE.md` from the npm package version you installed. For the 0.3.0 contract, use the [v0.3.0 README](https://github.com/nestarc/outbox/blob/v0.3.0/README.md).
+This reference describes **0.5.0**. Read `USAGE.md` from the npm package version you installed. For the 0.3.0 contract, use the [v0.3.0 README](https://github.com/nestarc/outbox/blob/v0.3.0/README.md).
 
 Start with [installation and the quick start](README.md#installation). PostgreSQL is the only supported database; PostgreSQL 16 is the automated verification baseline. An older minimum version has not been established by this project's tests.
 
