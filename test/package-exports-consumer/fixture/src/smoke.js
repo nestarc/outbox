@@ -9,6 +9,8 @@ assert.equal(typeof outbox.OutboxModule, 'function');
 for (const sqlPath of [
   '@nestarc/outbox/src/sql/create-outbox-table.sql',
   '@nestarc/outbox/src/sql/upgrade-to-current.sql',
+  '@nestarc/outbox/src/sql/enable-failure-tokens.sql',
+  '@nestarc/outbox/src/sql/disable-failure-tokens.sql',
 ]) {
   const resolved = require.resolve(sqlPath);
   assert.match(fs.readFileSync(resolved, 'utf8'), /outbox_events/);

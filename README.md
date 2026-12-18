@@ -27,12 +27,12 @@ The [sample app](examples/quick-start/README.md) records an order confirmation i
 
 Use Node 22 or 24, npm, Git and Docker Compose. Run this block in Bash or Zsh with local port `5434` free. It removes the temporary database when the demo exits.
 
-The commands require the `v0.4.2` Git tag and npm package. To test a checkout before publication, follow the [local tarball instructions](examples/quick-start/README.md#copy-and-run).
+The commands require the `v0.5.0` Git tag and npm package. To test a checkout before publication, follow the [local tarball instructions](examples/quick-start/README.md#copy-and-run).
 
 ```bash
 (
   set -e
-  git clone --depth 1 --branch v0.4.2 https://github.com/nestarc/outbox.git outbox-demo
+  git clone --depth 1 --branch v0.5.0 https://github.com/nestarc/outbox.git outbox-demo
   cd outbox-demo/examples/quick-start
   npm install --strict-peer-deps
   docker compose -p outbox-quick-start up -d --wait
@@ -288,6 +288,8 @@ Delivery defaults to five attempts with exponential backoff. After a terminal fa
 
 Use `OutboxOperatorService` for authorized operators. For tenant-facing actions, inject `OutboxTenantAdminService` and call `forTenant(tenantId)` with a trusted tenant ID. The [admin API](USAGE.md#admin-and-dlq-api) also supports health checks and retention.
 
+If a retry requires approval for a particular failure, enable [conditional tenant retry](USAGE.md#conditional-tenant-retry). Review with `getFailure(tx, eventId)` and call `retryIfUnchanged(tx, eventId, failureToken)` in the same transaction as the approval receipt. A later failure invalidates the previous review.
+
 [Outbox Console](https://nestarc.dev/products/outbox-console/?src=github) provides an optional self-hosted UI with tenant permissions and retry history.
 
 ## Configuration
@@ -524,6 +526,12 @@ Node 22 is the minimum supported runtime. CI tests Node 22 and 24 against Postgr
 
 These are the combinations CI checks within the declared peer ranges. Node 26 runs only as an allowed-failure canary and is outside the supported matrix.
 
+## Upgrading to 0.5.0
+
+The existing 0.4.x schema and manual retries keep working. For [conditional tenant retries](USAGE.md#conditional-tenant-retry), apply the optional failure-token migration once before accepting approvals. A failure already in the queue at migration time remains eligible for manual retry only.
+
+Admin reads, date filters and `purgeSent()` now honor absolute timestamps across PostgreSQL session time zones. Review any application-side offset adjustments before enabling scheduled purges.
+
 ## Upgrading to 0.4.0
 
 **The 0.4.x line uses the 0.3.0 database schema.** If your table already has that schema, you can keep it. For 0.1.x or 0.2.x databases, [upgrade the schema first](#upgrading-to-030).
@@ -569,10 +577,12 @@ See [schema diagnostics and upgrade details](USAGE.md#schema-diagnostics-and-upg
 
 ## Supported package paths
 
-Import runtime values and types from `@nestarc/outbox`. The package exposes two SQL paths.
+Import runtime values and types from `@nestarc/outbox`. The package exposes four SQL paths.
 
 - [`@nestarc/outbox/src/sql/create-outbox-table.sql`](src/sql/create-outbox-table.sql) for a fresh installation
 - [`@nestarc/outbox/src/sql/upgrade-to-current.sql`](src/sql/upgrade-to-current.sql) for an older supported schema
+- [`@nestarc/outbox/src/sql/enable-failure-tokens.sql`](src/sql/enable-failure-tokens.sql) to opt in to conditional tenant retries
+- [`@nestarc/outbox/src/sql/disable-failure-tokens.sql`](src/sql/disable-failure-tokens.sql) to remove failure tracking after draining conditional retries
 
 Compiled internals in `dist/**` and other migration files are private. Use the documentation shipped with your installed version.
 

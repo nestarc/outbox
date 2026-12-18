@@ -1,5 +1,9 @@
 import {
   OutboxModule,
+  OutboxTenantAdminService,
+  type OutboxConditionalRetryResult,
+  type OutboxFailure,
+  type OutboxRetryTransaction,
   OutboxPoller,
   OutboxShutdownError,
   type OutboxStopOptions,
@@ -30,4 +34,24 @@ const stopOptions: OutboxStopOptions = { timeoutMs: 1000 };
 const stop: (options?: OutboxStopOptions) => Promise<void> =
   OutboxPoller.prototype.stop;
 
-export { options, recordId, stop, stopOptions, OutboxShutdownError };
+const tenant = new OutboxTenantAdminService(options).forTenant('tenant-1');
+const readFailure: (
+  tx: OutboxRetryTransaction,
+  eventId: string,
+) => Promise<OutboxFailure | null> = tenant.getFailure.bind(tenant);
+const queueFailure: (
+  tx: OutboxRetryTransaction,
+  eventId: string,
+  token: string,
+) => Promise<OutboxConditionalRetryResult> =
+  tenant.retryIfUnchanged.bind(tenant);
+
+export {
+  options,
+  recordId,
+  stop,
+  stopOptions,
+  OutboxShutdownError,
+  readFailure,
+  queueFailure,
+};

@@ -1,6 +1,6 @@
 # @nestarc/outbox usage and API reference
 
-This reference describes **0.4.2**. Read `USAGE.md` from the npm package version you installed. For the 0.3.0 contract, use the [v0.3.0 README](https://github.com/nestarc/outbox/blob/v0.3.0/README.md).
+This reference describes **0.5.0**. Read `USAGE.md` from the npm package version you installed. For the 0.3.0 contract, use the [v0.3.0 README](https://github.com/nestarc/outbox/blob/v0.3.0/README.md).
 
 Start with [installation and the quick start](README.md#installation). PostgreSQL is the only supported database; PostgreSQL 16 is the automated verification baseline. An older minimum version has not been established by this project's tests.
 
@@ -199,11 +199,12 @@ const tenantStats = await tenantAdmin.getStats();
 ```
 
 Every tenant-scoped read, aggregate, mutation, and purge includes the expected
-`tenant_id` predicate in its SQL. A cross-tenant id is reported as `not_found`;
-the API does not reveal whether that row exists. The package intentionally does
-not import or implement RBAC, authentication, guards, or HTTP controllers.
+`tenant_id` predicate in its SQL. A cross-tenant ID has the same outcome as
+a missing row. Standard single-event mutations return `not_found`, while
+[conditional tenant retry](#conditional-tenant-retry) returns `conflict`.
+The application owns RBAC, authentication, guards and HTTP controllers.
 
-Available methods:
+Methods available on both scopes include
 
 - `getStats()`
 - `list(options?)`
@@ -300,6 +301,84 @@ rows have no automatic TTL. Applications own data classification, redaction
 before emit/error recording, access control, backup policy, and any approved
 archive or failed-row deletion workflow. Do not put credentials or unnecessary
 personal data in payloads, headers, or error text.
+
+### Conditional tenant retry
+
+Use this optional API when approval covers one specific failure. A new attempt
+can fail again under the same event ID. Bind the approved tenant, event ID and
+`failureToken` to the application's review record. Keep that record server-side.
+The token proves freshness only. The host authenticates the caller, checks
+permission at execution, and decides whether the receiver needs another delivery.
+
+#### Deployment
+
+1. Start with a current outbox schema. As the schema owner, set `search_path`
+   to the trusted schema that owns `outbox_events`. Schedule the table lock and
+   run [enable-failure-tokens.sql](src/sql/enable-failure-tokens.sql) once, as a
+   complete file including its transaction and PL/pgSQL function. It adds a
+   nullable UUID column and a row trigger. The standard setup and upgrade files
+   leave this feature off.
+2. The trigger covers every writer, including older pollers and `markFailed()`.
+   It generates a new UUID on entry to `FAILED`, rotates it on edits to tracked
+   failures, and clears it on exit. Existing failed rows keep a null token, even
+   after edits. Review those through the existing operator process. A later
+   failure after a trusted manual retry gets its own token.
+3. Deploy the application with conditional retry enabled. The runtime needs
+   SELECT on the full outbox row and UPDATE on the retry fields. Keep DDL and
+   trigger controls with the schema owner. Never bypass the trigger for imports
+   or replication into a writable queue. If tracking was interrupted, invalidate
+   outstanding approvals and reinstall tracking before accepting new ones.
+4. To roll back, stop conditional retries, drain in-flight transactions and
+   invalidate all pending approvals. Run
+   [disable-failure-tokens.sql](src/sql/disable-failure-tokens.sql) once with
+   the same schema settings. It removes the trigger, function, constraint and
+   tokens while preserving events. Existing `retry()` and `retryMany()` remain
+   available before, during and after a mixed-version deployment.
+
+Resolve either file through the public package export, for example
+`require.resolve('@nestarc/outbox/src/sql/enable-failure-tokens.sql')`.
+
+#### Review and execute
+
+Only `OutboxTenantAdminService.forTenant(trustedTenantId)` exposes these methods.
+Pass an active Prisma interactive transaction or a PostgreSQL query client
+bound to the caller's transaction. The caller owns BEGIN, COMMIT and ROLLBACK.
+A query wrapper cannot prove that the connection is in a transaction. Never
+pass a pool or a root client. These methods never use the configured Prisma
+client as a fallback.
+
+```typescript
+const scope = admin.forTenant(trustedTenantId);
+
+// Review in a short transaction. Persist the reviewed fields with the request.
+const failure = await prisma.$transaction((tx) => scope.getFailure(tx, eventId));
+if (!failure) throw new Error('No eligible failure');
+await saveReview(failure.tenantId, failure.id, failure.failureToken);
+
+// Later, load the approved values from the host's locked record.
+await prisma.$transaction(async (tx) => {
+  const approved = await loadAndAuthorizeReview(tx, trustedTenantId, reviewId);
+  const result = await scope.retryIfUnchanged(
+    tx,
+    approved.eventId,
+    approved.failureToken,
+  );
+  if (result.outcome === 'conflict') throw new Error('Review again');
+  await consumeApprovalAndRecordReceipt(tx, approved);
+});
+```
+
+The application supplies the review, permission and receipt functions.
+`getFailure()` returns an `OutboxFailure` with the payload, event type and
+failure token, or `null` for an ineligible row. Share only redacted review
+fields outside the host. A missing migration, disabled trigger, untracked
+failure, wrong tenant or changed state yields no eligible snapshot.
+`retryIfUnchanged()` binds tenant, ID, `FAILED` and token in a single UPDATE.
+At READ COMMITTED, only one concurrent caller can apply that failure. A zero-row
+match returns `{ outcome: 'conflict' }` without revealing other tenants' events.
+Malformed UUIDs and database errors throw. Roll back on error and never fall
+back to unconditional retry. An `applied` result queues the same ID immediately
+on commit and preserves `retry_count`. Delivery remains at least once.
 
 ## Tenant policies
 

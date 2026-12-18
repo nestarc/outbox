@@ -110,7 +110,7 @@ function main() {
     run('npm', ['run', 'typecheck'], { cwd: consumerDirectory, env });
     run('npm', ['run', 'smoke'], { cwd: consumerDirectory, env });
     console.log(
-      `[package-exports] root/types/two SQL exports passed without optional pg for ${workspaceManifest.name}@${workspaceManifest.version}`,
+      `[package-exports] root/types/four SQL exports passed without optional pg for ${workspaceManifest.name}@${workspaceManifest.version}`,
     );
   } finally {
     fs.rmSync(temporaryDirectory, { recursive: true, force: true });

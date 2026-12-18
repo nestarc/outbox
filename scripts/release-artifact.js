@@ -25,6 +25,8 @@ const REQUIRED_SQL_FILES = [
   'src/sql/create-outbox-table.sql',
   'src/sql/upgrade-0.1-to-0.2.sql',
   'src/sql/upgrade-to-current.sql',
+  'src/sql/enable-failure-tokens.sql',
+  'src/sql/disable-failure-tokens.sql',
 ];
 
 function sha512(buffer) {
@@ -160,6 +162,8 @@ function inspectArchive(tarballPath) {
     for (const sqlFile of [
       'src/sql/create-outbox-table.sql',
       'src/sql/upgrade-to-current.sql',
+      'src/sql/enable-failure-tokens.sql',
+      'src/sql/disable-failure-tokens.sql',
     ]) {
       assert.ok(
         readme.includes(`@nestarc/outbox/${sqlFile}`),
@@ -176,6 +180,8 @@ function inspectArchive(tarballPath) {
       },
       './src/sql/create-outbox-table.sql': './src/sql/create-outbox-table.sql',
       './src/sql/upgrade-to-current.sql': './src/sql/upgrade-to-current.sql',
+      './src/sql/enable-failure-tokens.sql': './src/sql/enable-failure-tokens.sql',
+      './src/sql/disable-failure-tokens.sql': './src/sql/disable-failure-tokens.sql',
     });
     for (const field of ['main', 'types']) {
       assert.equal(

@@ -13,8 +13,7 @@ function createDbRow(overrides?: Record<string, unknown>) {
     event_type: 'order.created',
     payload: { orderId: 'order-1' },
     status: 'FAILED',
-    created_at: now,
-    cursor_created_at: '2026-01-02T03:04:05.000000Z',
+    created_at: '2026-01-02T03:04:05.000000Z',
     updated_at: now,
     processed_at: null,
     next_attempt_at: now,
@@ -131,14 +130,14 @@ describe('OutboxAdminService', () => {
     expect(sql).toContain('status = $1');
     expect(sql).toContain('event_type = $2');
     expect(sql).toContain('tenant_id = $3');
-    expect(sql).toContain('created_at >= $4');
-    expect(sql).toContain('created_at < $5');
+    expect(sql).toContain('created_at >= $4::timestamptz');
+    expect(sql).toContain('created_at < $5::timestamptz');
     expect(values).toEqual([
       'FAILED',
       'order.created',
       'tenant-a',
-      after,
-      before,
+      after.toISOString(),
+      before.toISOString(),
       51,
     ]);
     await new OutboxTenantAdminService({ prisma })
@@ -249,8 +248,8 @@ describe('OutboxAdminService', () => {
       'FAILED',
       'order.created',
       'tenant-1',
-      new Date('2026-01-01T00:00:00.000Z'),
-      new Date('2026-01-03T00:00:00.000Z'),
+      '2026-01-01T00:00:00.000Z',
+      '2026-01-03T00:00:00.000Z',
       25,
     ]);
     expect(rows[0]).toEqual(
@@ -280,7 +279,7 @@ describe('OutboxAdminService', () => {
 
     const [sql, ...values] = prisma.$queryRawUnsafe.mock.calls[0];
     expect(sql).not.toContain('WHERE');
-    expect(sql).toContain('ORDER BY created_at DESC, id DESC');
+    expect(sql).toContain('ORDER BY outbox_events.created_at DESC, id DESC');
     expect(values).toEqual([500]);
     expect(rows[0]).toEqual(
       expect.objectContaining({
@@ -309,9 +308,11 @@ describe('OutboxAdminService', () => {
     expect(first.records.map((record) => record.id)).toEqual([firstId]);
     expect(first.nextCursor).toEqual(expect.any(String));
     const [firstSql, ...firstValues] = prisma.$queryRawUnsafe.mock.calls[0];
-    expect(firstSql).toContain('ORDER BY created_at DESC, id DESC');
+    expect(firstSql).toContain(
+      'ORDER BY outbox_events.created_at DESC, id DESC',
+    );
     expect(firstSql).toContain("created_at AT TIME ZONE 'UTC'");
-    expect(firstSql).toContain('AS cursor_created_at');
+    expect(firstSql).toContain('AS created_at');
     expect(firstValues).toEqual([2]);
 
     const second = await service.listPage({
@@ -334,8 +335,7 @@ describe('OutboxAdminService', () => {
       .mockResolvedValueOnce([
         createDbRow({
           id: firstId,
-          created_at: createdAt,
-          cursor_created_at: preciseCreatedAt,
+          created_at: preciseCreatedAt,
         }),
         createDbRow({ id: secondId }),
       ])
@@ -598,9 +598,9 @@ describe('OutboxAdminService', () => {
 
     const [sql, ...values] = prisma.$executeRawUnsafe.mock.calls[0];
     expect(sql).toContain("status = 'SENT'");
-    expect(sql).toContain('processed_at < $1');
+    expect(sql).toContain('processed_at < $1::timestamptz');
     expect(sql).toContain('LIMIT $2');
-    expect(values).toEqual([before, 10]);
+    expect(values).toEqual([before.toISOString(), 10]);
   });
 
   it('should evaluate health thresholds from stats', async () => {
@@ -730,7 +730,7 @@ describe('tenant admin boundary', () => {
 
     const [purgeSql, ...purgeValues] = prisma.$executeRawUnsafe.mock.calls[1];
     expect(purgeSql).toContain('tenant_id = $3');
-    expect(purgeValues).toEqual([now, 10, 'tenant-a']);
+    expect(purgeValues).toEqual([now.toISOString(), 10, 'tenant-a']);
   });
 
   it.each([undefined, null, 42, '', ' ', ' tenant-a', 'tenant-a '])(
@@ -746,4 +746,117 @@ describe('tenant admin boundary', () => {
       expect(prisma.$executeRawUnsafe).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('conditional tenant retry', () => {
+  const id = '693d298a-18fd-4dd6-8ca4-a96c3ced09e3';
+  const token = '9ba2c846-d7a5-4eb0-a962-423c9111a223';
+  const row = createDbRow({ id, failure_token: token });
+
+  function setup() {
+    const prisma = createMockPrisma();
+    const tenant = new OutboxTenantAdminService({ prisma }).forTenant(
+      'tenant-1',
+    );
+    return { tenant, prisma };
+  }
+
+  it('returns a token only from a matching tenant failure on the supplied tx', async () => {
+    const { tenant, prisma } = setup();
+    const tx = { $queryRawUnsafe: jest.fn().mockResolvedValue([row]) };
+    await expect(
+      tenant.getFailure(tx, id.toUpperCase()),
+    ).resolves.toMatchObject({
+      id,
+      tenantId: 'tenant-1',
+      eventType: 'order.created',
+      payload: { orderId: 'order-1' },
+      failureToken: token,
+      status: 'FAILED',
+    });
+    expect(tx.$queryRawUnsafe).toHaveBeenCalledWith(
+      expect.stringContaining("o.status = 'FAILED'"),
+      'tenant-1',
+      id.toUpperCase(),
+    );
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    [
+      [],
+      [{ ...row, failure_token: null }],
+      [{ ...row, failure_token: 'invalid' }],
+      [{ ...row, tenant_id: 'tenant-2' }],
+      [{ ...row, id: token }],
+      [{ ...row, status: 'SENT' }],
+    ].map((rows) => ({ rows })),
+  )('withholds invalid or mismatched snapshots %#', async ({ rows }) => {
+    const { tenant } = setup();
+    const tx = { query: jest.fn().mockResolvedValue({ rows }) };
+    await expect(tenant.getFailure(tx, id)).resolves.toBeNull();
+  });
+
+  it('binds the tenant, event and reviewed failure to one update with no fallback', async () => {
+    const { tenant, prisma } = setup();
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ id }] })
+      .mockResolvedValueOnce({ rows: [] });
+    await expect(
+      tenant.retryIfUnchanged({ query }, id, token),
+    ).resolves.toEqual({ outcome: 'applied' });
+    expect(query).toHaveBeenCalledTimes(1);
+    const [sql, values] = query.mock.calls[0];
+    expect(sql).toContain('UPDATE outbox_events AS o');
+    expect(sql).toContain(
+      "o.tenant_id = $1 AND o.id = $2::uuid AND o.status = 'FAILED'",
+    );
+    expect(sql).toContain("->>'failure_token') = $3::uuid::text");
+    expect(sql).toContain('nestarc_outbox_failure_token_v1');
+    expect(values).toEqual(['tenant-1', id, token]);
+    await expect(
+      tenant.retryIfUnchanged({ query }, id, token),
+    ).resolves.toEqual({ outcome: 'conflict' });
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+    expect(prisma.$executeRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid input and invalid clients before SQL', async () => {
+    const { tenant } = setup();
+    const query = jest.fn();
+    const tx = { query };
+    await expect(tenant.getFailure(tx, 'bad')).rejects.toMatchObject({
+      option: 'eventId',
+    });
+    await expect(
+      tenant.retryIfUnchanged(tx, id, null as unknown as string),
+    ).rejects.toMatchObject({ option: 'failureToken' });
+    await expect(tenant.retryIfUnchanged(tx, id, 'bad')).rejects.toMatchObject({
+      option: 'failureToken',
+    });
+    for (const invalid of [
+      null,
+      {},
+      { query: 1 },
+      { query, totalCount: 1 },
+      { $connect: jest.fn(), $queryRawUnsafe: query },
+      { $queryRawUnsafe: 1 },
+    ]) {
+      await expect(
+        tenant.getFailure(invalid as unknown as typeof tx, id),
+      ).rejects.toMatchObject({ option: 'tx' });
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('propagates transaction errors to the caller', async () => {
+    const { tenant, prisma } = setup();
+    const query = jest.fn().mockRejectedValue(new Error('connection closed'));
+    await expect(tenant.retryIfUnchanged({ query }, id, token)).rejects.toThrow(
+      'connection closed',
+    );
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
 });

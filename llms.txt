@@ -4,7 +4,7 @@
 
 ## Version and reading order
 
-This documentation describes 0.4.2. Use the documentation shipped with the installed package or the exact source revision being used. Install a local tarball to verify uncommitted changes.
+This documentation describes 0.5.0. Use the documentation shipped with the installed package or the exact source revision being used. Install a local tarball to verify uncommitted changes.
 
 - [README](README.md): supported environment, SQL setup, minimal integration, release status, and migration notes.
 - [Usage reference](USAGE.md): configuration, tenant boundaries, administration, retries, delivery guarantees, and shutdown.
@@ -12,6 +12,7 @@ This documentation describes 0.4.2. Use the documentation shipped with the insta
 - [Public declarations](dist/index.d.ts): exported API for an installed or built package. Import runtime values and types from `@nestarc/outbox`.
 - [Fresh database SQL](src/sql/create-outbox-table.sql): resolve with `require.resolve('@nestarc/outbox/src/sql/create-outbox-table.sql')`.
 - [Existing database upgrade SQL](src/sql/upgrade-to-current.sql): resolve with `require.resolve('@nestarc/outbox/src/sql/upgrade-to-current.sql')`.
+- [Conditional tenant retry](USAGE.md#conditional-tenant-retry) requires the optional [enable migration](src/sql/enable-failure-tokens.sql). Use `getFailure(tx, eventId)` and `retryIfUnchanged(tx, eventId, failureToken)` on the authorized tenant scope. Never fall back to `retry()` on a conflict. Drain approvals before the [disable migration](src/sql/disable-failure-tokens.sql).
 
 ## Integration boundaries
 

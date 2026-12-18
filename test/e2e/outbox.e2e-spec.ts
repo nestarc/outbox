@@ -23,6 +23,7 @@ import type { OutboxRecord } from '../../src/interfaces/outbox-record.interface'
 import type { OutboxTenantProvider } from '../../src/interfaces/outbox-tenancy.interface';
 import { OutboxSchemaGuard } from '../../src/outbox.schema';
 import { LocalTransport } from '../../src/transports/local.transport';
+import { registerConditionalRetry } from './conditional-retry';
 import { registerAdminMaintenance } from './maintenance-admin';
 import { registerDeliveryMaintenance } from './maintenance-delivery';
 import { registerEmitterMaintenance } from './maintenance-emitter';
@@ -240,6 +241,10 @@ describe('Outbox E2E', () => {
     await prisma.$executeRawUnsafe('TRUNCATE outbox_events');
   });
 
+  registerConditionalRetry(
+    () => prisma,
+    () => connectionString,
+  );
   registerAdminMaintenance(() => prisma);
   registerDeliveryMaintenance(() => prisma);
   registerEmitterMaintenance(() => prisma);
