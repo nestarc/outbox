@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Opt in to per-failure UUIDs with `enable-failure-tokens.sql`. A PostgreSQL
+  trigger covers mixed worker versions and leaves historical failures untracked.
+  `disable-failure-tokens.sql` removes tracking while preserving events.
+- Tenant scopes expose `getFailure(tx, eventId)` and
+  `retryIfUnchanged(tx, eventId, failureToken)` for a caller-owned transaction.
+  Existing operator and tenant retries keep their current behavior.
+
+### Fixed
+
+- Keep admin event timestamps, list filters and purge boundaries consistent
+  across PostgreSQL session time zones. Cursor pagination retains microseconds.
+
 ## [0.4.2] — 2026-12-17
 
 ### Added

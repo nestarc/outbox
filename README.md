@@ -288,6 +288,8 @@ Delivery defaults to five attempts with exponential backoff. After a terminal fa
 
 Use `OutboxOperatorService` for authorized operators. For tenant-facing actions, inject `OutboxTenantAdminService` and call `forTenant(tenantId)` with a trusted tenant ID. The [admin API](USAGE.md#admin-and-dlq-api) also supports health checks and retention.
 
+If a retry requires approval for a particular failure, enable [conditional tenant retry](USAGE.md#conditional-tenant-retry). Review with `getFailure(tx, eventId)` and call `retryIfUnchanged(tx, eventId, failureToken)` in the same transaction as the approval receipt. A later failure invalidates the previous review.
+
 [Outbox Console](https://nestarc.dev/products/outbox-console/?src=github) provides an optional self-hosted UI with tenant permissions and retry history.
 
 ## Configuration
@@ -569,10 +571,12 @@ See [schema diagnostics and upgrade details](USAGE.md#schema-diagnostics-and-upg
 
 ## Supported package paths
 
-Import runtime values and types from `@nestarc/outbox`. The package exposes two SQL paths.
+Import runtime values and types from `@nestarc/outbox`. The package exposes four SQL paths.
 
 - [`@nestarc/outbox/src/sql/create-outbox-table.sql`](src/sql/create-outbox-table.sql) for a fresh installation
 - [`@nestarc/outbox/src/sql/upgrade-to-current.sql`](src/sql/upgrade-to-current.sql) for an older supported schema
+- [`@nestarc/outbox/src/sql/enable-failure-tokens.sql`](src/sql/enable-failure-tokens.sql) to opt in to conditional tenant retries
+- [`@nestarc/outbox/src/sql/disable-failure-tokens.sql`](src/sql/disable-failure-tokens.sql) to remove failure tracking after draining conditional retries
 
 Compiled internals in `dist/**` and other migration files are private. Use the documentation shipped with your installed version.
 

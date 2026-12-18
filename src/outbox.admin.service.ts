@@ -6,6 +6,9 @@ import type {
   OutboxListPage,
   OutboxListOptions,
   OutboxAdminMutationResult,
+  OutboxConditionalRetryResult,
+  OutboxFailure,
+  OutboxRetryTransaction,
   OutboxStats,
   OutboxTenantListOptions,
 } from './interfaces/outbox-admin.interface';
@@ -21,15 +24,18 @@ const MAX_ADMIN_LIMIT = 500;
 // optional tenant predicate while keeping each statement reasonably sized.
 const RETRY_MANY_CHUNK_SIZE = 10_000;
 
+// Some drivers strip the session offset on timestamptz reads and Date binds.
+// Use explicit UTC text in both directions and order by the indexed table
+// column, never its formatted SELECT alias. Preserve all six cursor digits.
 const RECORD_SELECT = `
   id,
   event_type,
   payload,
   status,
-  created_at,
-  updated_at,
-  processed_at,
-  next_attempt_at,
+  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+  to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at,
+  to_char(processed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS processed_at,
+  to_char(next_attempt_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS next_attempt_at,
   retry_count,
   max_retries,
   last_error,
@@ -41,7 +47,7 @@ const RECORD_SELECT = `
   correlation_id,
   causation_id,
   headers,
-  occurred_at
+  to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at
 `;
 
 type OutboxStatsRow = {
@@ -54,7 +60,7 @@ type OutboxStatsRow = {
 };
 
 type OutboxPageRow = Record<string, unknown> & {
-  cursor_created_at: string;
+  created_at: string;
 };
 
 type AdminCursorV2 = {
@@ -155,13 +161,13 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
     }
 
     if (options.after) {
-      values.push(options.after);
-      where.push(`created_at >= $${values.length}`);
+      values.push(options.after.toISOString());
+      where.push(`created_at >= $${values.length}::timestamptz`);
     }
 
     if (options.before) {
-      values.push(options.before);
-      where.push(`created_at < $${values.length}`);
+      values.push(options.before.toISOString());
+      where.push(`created_at < $${values.length}::timestamptz`);
     }
 
     const limit = this.normalizeLimit(options.limit);
@@ -173,7 +179,7 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
         SELECT ${RECORD_SELECT}
         FROM outbox_events
         ${whereSql}
-        ORDER BY created_at DESC, id DESC
+        ORDER BY outbox_events.created_at DESC, id DESC
         LIMIT $${values.length}
       `,
       ...values,
@@ -214,13 +220,13 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
     }
 
     if (options.after) {
-      values.push(options.after);
-      where.push(`created_at >= $${values.length}`);
+      values.push(options.after.toISOString());
+      where.push(`created_at >= $${values.length}::timestamptz`);
     }
 
     if (options.before) {
-      values.push(options.before);
-      where.push(`created_at < $${values.length}`);
+      values.push(options.before.toISOString());
+      where.push(`created_at < $${values.length}::timestamptz`);
     }
 
     if (options.cursor !== undefined) {
@@ -240,11 +246,10 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
     const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
     const rows = await this.queryRawUnsafe<OutboxPageRow[]>(
       `
-        SELECT ${RECORD_SELECT},
-          to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_created_at
+        SELECT ${RECORD_SELECT}
         FROM outbox_events
         ${whereSql}
-        ORDER BY created_at DESC, id DESC
+        ORDER BY outbox_events.created_at DESC, id DESC
         LIMIT $${values.length}
       `,
       ...values,
@@ -258,10 +263,7 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
       records,
       nextCursor:
         hasNextPage && boundary
-          ? this.encodeCursor(
-              boundary,
-              rows[records.length - 1].cursor_created_at,
-            )
+          ? this.encodeCursor(boundary, rows[records.length - 1].created_at)
           : null,
     };
   }
@@ -445,7 +447,7 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
 
   async purgeSent(options: { before: Date; limit?: number }): Promise<number> {
     const limit = this.normalizeLimit(options.limit);
-    const values: unknown[] = [options.before, limit];
+    const values: unknown[] = [options.before.toISOString(), limit];
     let candidateTenantSql = '';
     let deleteTenantSql = '';
     if (this.expectedTenantId) {
@@ -460,7 +462,7 @@ abstract class OutboxAdminBase<TListOptions extends OutboxListOptions> {
           SELECT id
           FROM outbox_events
           WHERE status = 'SENT'
-            AND processed_at < $1
+            AND processed_at < $1::timestamptz
             ${candidateTenantSql}
           ORDER BY processed_at ASC
           LIMIT $2
@@ -644,9 +646,112 @@ export class OutboxOperatorService extends OutboxAdminBase<OutboxListOptions> {
  */
 export { OutboxOperatorService as OutboxAdminService };
 
+// Read the optional column by name so the same statement works on an unmodified
+// table. Check the live trigger on the actual relation, never a cached capability.
+const FAILURE_TOKEN = "(pg_catalog.to_jsonb(o)->>'failure_token')";
+const FAILURE_TRACKING = `
+  current_setting('session_replication_role') <> 'replica'
+  AND EXISTS (
+    SELECT 1 FROM pg_catalog.pg_trigger t
+    WHERE t.tgrelid = o.tableoid AND t.tgname = 'nestarc_outbox_failure_token_v1'
+      AND t.tgenabled IN ('O', 'A')
+  )`;
+
+async function retryRows(
+  tx: OutboxRetryTransaction,
+  sql: string,
+  values: unknown[],
+) {
+  // Prisma interactive clients can expose nested transactions. Check the
+  // root-only connection method instead. Plain query wrappers are host-owned.
+  if (
+    tx &&
+    typeof tx === 'object' &&
+    !('$connect' in tx && typeof tx.$connect === 'function') &&
+    !('totalCount' in tx)
+  ) {
+    if ('$queryRawUnsafe' in tx && typeof tx.$queryRawUnsafe === 'function') {
+      return tx.$queryRawUnsafe<Record<string, unknown>[]>(sql, ...values);
+    }
+    if ('query' in tx && typeof tx.query === 'function') {
+      return (await tx.query(sql, values)).rows;
+    }
+  }
+  throw new OutboxConfigurationError(
+    'tx',
+    'requires a transaction-bound query client',
+  );
+}
+
+function requireUuid(value: string, field: string): void {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+    throw new OutboxConfigurationError(field, 'must be a UUID');
+  }
+}
+
 class OutboxTenantAdminScope extends OutboxAdminBase<OutboxTenantListOptions> {
-  constructor(options: OutboxOptions, expectedTenantId: string) {
-    super(options, expectedTenantId);
+  constructor(
+    options: OutboxOptions,
+    private readonly tenantId: string,
+  ) {
+    super(options, tenantId);
+  }
+
+  /** Returns null if this failure cannot be conditionally retried. */
+  async getFailure(
+    tx: OutboxRetryTransaction,
+    eventId: string,
+  ): Promise<OutboxFailure | null> {
+    requireUuid(eventId, 'eventId');
+    const [row] = await retryRows(
+      tx,
+      `
+      SELECT ${RECORD_SELECT}, ${FAILURE_TOKEN} AS failure_token
+      FROM outbox_events AS o
+      WHERE o.tenant_id = $1 AND o.id = $2::uuid AND o.status = 'FAILED'
+        AND ${FAILURE_TRACKING}
+    `,
+      [this.tenantId, eventId],
+    );
+    const token = row?.failure_token;
+    if (typeof token !== 'string' || !UUID_PATTERN.test(token)) return null;
+    const record = parsePersistedOutboxRecord(row);
+    if (
+      record.tenantId !== this.tenantId ||
+      record.id !== eventId.toLowerCase() ||
+      record.status !== 'FAILED'
+    ) {
+      return null;
+    }
+    return {
+      ...record,
+      tenantId: this.tenantId,
+      status: 'FAILED',
+      failureToken: token,
+    };
+  }
+
+  /** Queue only the reviewed failure. Commit the receipt in the same transaction. */
+  async retryIfUnchanged(
+    tx: OutboxRetryTransaction,
+    eventId: string,
+    failureToken: string,
+  ): Promise<OutboxConditionalRetryResult> {
+    requireUuid(eventId, 'eventId');
+    requireUuid(failureToken, 'failureToken');
+    const rows = await retryRows(
+      tx,
+      `
+      UPDATE outbox_events AS o
+      SET status = 'PENDING', claim_token = NULL, lease_expires_at = NULL,
+          last_error = NULL, processed_at = NULL, next_attempt_at = NOW(), updated_at = NOW()
+      WHERE o.tenant_id = $1 AND o.id = $2::uuid AND o.status = 'FAILED'
+        AND ${FAILURE_TOKEN} = $3::uuid::text AND ${FAILURE_TRACKING}
+      RETURNING o.id
+    `,
+      [this.tenantId, eventId, failureToken],
+    );
+    return { outcome: rows.length === 1 ? 'applied' : 'conflict' };
   }
 }
 

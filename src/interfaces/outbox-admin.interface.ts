@@ -1,5 +1,30 @@
 import type { OutboxRecord } from './outbox-record.interface';
 
+/** An active caller-owned PostgreSQL transaction, never a pool or root client. */
+export type OutboxRetryTransaction =
+  | {
+      query(
+        sql: string,
+        values: unknown[],
+      ): Promise<{ rows: Record<string, unknown>[] }>;
+    }
+  | {
+      $queryRawUnsafe<T = unknown>(
+        sql: string,
+        ...values: unknown[]
+      ): Promise<T>;
+    };
+
+/** A tenant failure snapshot. Bind the token to this event and the authorized tenant. */
+export interface OutboxFailure extends OutboxRecord {
+  readonly tenantId: string;
+  readonly status: 'FAILED';
+  readonly failureToken: string;
+}
+
+/** A conflict intentionally does not disclose the existence of another tenant's event. */
+export type OutboxConditionalRetryResult = { outcome: 'applied' | 'conflict' };
+
 export interface OutboxStats {
   pending: number;
   processing: number;

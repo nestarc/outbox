@@ -36,7 +36,9 @@
       "default": "./dist/index.js"
     },
     "./src/sql/create-outbox-table.sql": "./src/sql/create-outbox-table.sql",
-    "./src/sql/upgrade-to-current.sql": "./src/sql/upgrade-to-current.sql"
+    "./src/sql/upgrade-to-current.sql": "./src/sql/upgrade-to-current.sql",
+    "./src/sql/enable-failure-tokens.sql": "./src/sql/enable-failure-tokens.sql",
+    "./src/sql/disable-failure-tokens.sql": "./src/sql/disable-failure-tokens.sql"
   },
   "files": [
     "dist",
