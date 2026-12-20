@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { trackQuery, waitForBlock } from './fixture.mjs';
+import { crashSession, trackQuery, waitForBlock } from './fixture.mjs';
 
 const fields = `tenant_id AS "tenantId", action_id AS "actionId",
                 effect_type AS "effectType", attempt, fingerprint, result`;
@@ -87,22 +87,27 @@ export async function createReceiver({ observer, workers, reader }) {
     const client = workers[name];
     const query = pending.get(name);
     assert.ok(query, 'Closed attempt');
-    if (op === 'rollback') {
-      if (tx.state === 'waiting' && owner) {
-        const { rows } = await observer.query(
-          'SELECT pg_cancel_backend($1) AS ok',
-          [client.processID],
-        );
-        assert.equal(rows[0].ok, true);
-        assert.equal((await query).error?.code, '57014');
+    if (op === 'rollback' || op === 'crashBefore') {
+      if (op === 'crashBefore') {
+        assert.equal(tx.state, 'open');
+        workers[name] = await crashSession(observer, name, client);
+      } else {
+        if (tx.state === 'waiting' && owner) {
+          const { rows } = await observer.query(
+            'SELECT pg_cancel_backend($1) AS ok',
+            [client.processID],
+          );
+          assert.equal(rows[0].ok, true);
+          assert.equal((await query).error?.code, '57014');
+        }
+        await client.query('ROLLBACK');
       }
-      await client.query('ROLLBACK');
       pending.delete(name);
       if (owner === name) owner = null;
       tx.state = 'rolledBack';
-      return { outcome: tx.state };
+      return { outcome: op === 'crashBefore' ? 'unknown' : tx.state };
     }
-    assert.equal(op, 'commit');
+    assert.ok(['commit', 'crashAfter', 'loseReply'].includes(op));
     if (
       owner &&
       owner !== name &&
@@ -128,11 +133,13 @@ export async function createReceiver({ observer, workers, reader }) {
           : { outcome: 'conflict' };
     }
     assert.equal((await client.query('COMMIT')).command, 'COMMIT');
+    if (op === 'crashAfter')
+      workers[name] = await crashSession(observer, name, client);
     pending.delete(name);
     if (owner === name) owner = null;
     tx.state = reply.outcome;
     tx.result = reply.result;
-    return reply;
+    return op === 'commit' ? reply : { outcome: 'unknown' };
   }
 
   async function read(lagging) {

@@ -9,8 +9,10 @@ elif [ "$#" -eq 1 ] && [ "$1" = "--paths" ]; then
   suite=verification/o01/paths/postgres.test.mjs
 elif [ "$#" -eq 1 ] && [ "$1" = "--rounds" ]; then
   suite=verification/o01/rounds/postgres.test.mjs
+elif [ "$#" -eq 1 ] && [ "$1" = "--crash" ]; then
+  suite=verification/o01/crash/postgres.test.mjs
 else
-  echo 'Usage: sh verification/o01/postgres/run.sh [--paths|--rounds]' >&2
+  echo 'Usage: sh verification/o01/postgres/run.sh [--paths|--rounds|--crash]' >&2
   exit 2
 fi
 

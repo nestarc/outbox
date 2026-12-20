@@ -23,7 +23,7 @@ export async function check(
     assert.equal(id, inputs[i].id);
     const steps = trace.map(observe);
     compare(inputs[i], steps, expected[i].steps, 'PostgreSQL vs AnTT');
-    const reference = simulate(commands, policy, { keyAvailable });
+    const reference = simulate(commands, policy, inputs[i]);
     compare(inputs[i], trace, reference.trace, 'PostgreSQL vs JS');
     return { policy, id, keyAvailable, steps };
   });

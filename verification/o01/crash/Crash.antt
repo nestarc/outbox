@@ -1,0 +1,205 @@
+-- O01-6. The operation under a fault determines what reached the DB.
+-- The caller receives no confirmation for either side of the commit.
+data Instruction : Type 0 where
+  normal before after drop : Op → Instruction
+  kill restart probe expire claim reclaim timeoutR : Instruction
+
+abbrev Script : Type 0
+Script = Seq Instruction
+
+abbrev Scripts : Type 0
+Scripts = Seq Script
+
+abbrev wrap : Ops → Script
+wrap [] = []
+wrap (o ∷ os) = normal o ∷ wrap os
+
+abbrev batch : Ops → Scripts → Scripts
+batch xs [] = []
+batch xs (p ∷ ps) = append (wrap xs) p ∷ batch xs ps
+
+abbrev clean : Ops
+clean = append (failure startA) [ backA ]
+
+abbrev doneS : Script
+doneS = wrap [ startS, endS, reportS ]
+
+abbrev firstReview : Ops
+firstReview = append clean [ approve alice, read alice ]
+
+abbrev operatorFaults : Instruction → Scripts
+operatorFaults f =
+    let retry = wrap [ read alice, prepare alice, commit alice ] in
+    let race = wrap [ approve bob, read bob, prepare alice, prepare bob ] in
+    let wake = wrap [ prepare bob, commit bob, prepare alice ] in
+    let auth = wrap [ revokeGrant, prepare alice, issueGrant, prepare alice ] in
+    batch firstReview
+      [ normal (prepare alice) ∷ f ∷ append retry doneS,
+        append race (f ∷ append wake doneS),
+        normal (prepare alice) ∷ f ∷ append auth doneS ]
+
+abbrev generationFault : Instruction → Script
+generationFault f =
+    let begin = append firstReview [ approve bob, read bob, prepare alice ] in
+    let later = wrap [ startR, backR, reportR, prepare alice, approve carol, read carol,
+      prepare bob, commit bob, prepare carol, commit carol ] in
+    append (wrap begin) (f ∷ append later doneS)
+
+abbrev senderFaults : Scripts
+senderFaults =
+    let a = before (abortTx alice) in
+    let b = after (commit alice) in
+    let c = drop (commit alice) in
+    append (operatorFaults a) (append (operatorFaults b)
+      (append (operatorFaults c) [ generationFault b, generationFault c ]))
+
+abbrev receiverSlots : Instruction → Scripts
+receiverSlots f =
+    let q = wrap [ prepare alice, commit alice, startR ] in
+    let tail = wrap [ endR, reportR ] in
+    let r = normal (read alice) in
+    [ f ∷ r ∷ append q tail, r ∷ f ∷ append q tail, r ∷ append q (f ∷ tail) ]
+
+abbrev receiverFaults : Op → Scripts
+receiverFaults first =
+    batch (append (failure first) [ approve alice ])
+      (append (receiverSlots (before backA))
+        (append (receiverSlots (after endA)) (receiverSlots (drop endA))))
+
+-- After a lost retry response, a new failure is issued. A stale read can
+-- hide the result even though it already exists. The old approval is spent.
+abbrev response : Instruction → Instruction → Op → Script
+response x r look =
+    let begin = append clean [ proofA, approve alice, read alice, prepare alice ] in
+    let later = wrap [ prepare alice, approve bob, look, prepare bob, commit bob ] in
+    append (wrap begin) (x ∷ normal startR ∷ r ∷ timeoutR ∷ append later doneS)
+
+abbrev responses : Op → Scripts
+responses look =
+    let ok = normal (commit alice) in
+    [ response ok (before backR) look, response ok (after endR) look,
+      response ok (drop endR) look ]
+
+abbrev combined : Instruction → Scripts
+combined x = [ response x (after endR) (miss bob), response x (drop endR) (miss bob) ]
+
+abbrev restartPoll : Script
+restartPoll = [ kill, restart, probe ]
+
+abbrev reboot : Script
+reboot = append restartPoll [ expire, reclaim ]
+
+abbrev finishS : Script
+finishS = wrap [ endS, reportS ]
+
+abbrev workerSlots : Op → Scripts
+workerSlots first =
+    let early = normal endA ∷ append reboot finishS in
+    let late = kill ∷ normal endA ∷ restart ∷ probe ∷ expire ∷ reclaim ∷ finishS in
+    batch [ first ]
+      [ early, late, append reboot (normal endA ∷ finishS),
+        append reboot (normal backA ∷ finishS) ]
+
+abbrev workers : Scripts
+workers =
+    let q = wrap (append firstReview [ prepare alice, commit alice ]) in
+    let controls = [ claim ∷ append reboot finishS, append q (append doneS restartPoll),
+      append q (normal startR ∷ normal endR ∷ append reboot finishS) ] in
+    append controls (append (workerSlots startA) (workerSlots otherA))
+
+abbrev faults : Scripts
+faults =
+    let rx = append (receiverFaults startA) (receiverFaults otherA) in
+    let single = append (responses (read bob)) (responses (miss bob)) in
+    let both = append (combined (after (commit alice))) (combined (drop (commit alice))) in
+    append senderFaults (append rx (append single (append both workers)))
+
+-- A dead poller does not undo a claim. Only the recovery sweep can
+-- reassign the expired row. A committed SENT row cannot be claimed.
+data Process : Type 0 where
+  running stopped booted checkedPoll overdue invalid : Process
+
+data Lease : Type 0 where
+  absent live expired : Lease
+
+abbrev lease : Phase → Process → Lease
+lease busy overdue = expired
+lease busy p = live
+lease d p = absent
+
+data Signal : Type 0 where
+  shown : Wire → Signal
+  unknown killed restarted idlePoll elapsed claimed bad : Signal
+
+abbrev Outcome : Type 0
+Outcome = Machine × Process × Wire × Signal
+
+abbrev present : Process → Machine × Wire → Outcome
+present p (x, w) = (x, p, w, shown w)
+
+abbrev hidden : Process → Machine × Wire → Outcome
+hidden p (x, w) = (x, p, w, unknown)
+
+abbrev act : Mode → Machine → Process → Wire → Instruction → Outcome
+act m (x, (ready, n, l, f), a) running w claim =
+    ((x, (busy, n, l, f), a), running, opened, claimed)
+act m x running w kill = (x, stopped, skipped, killed)
+act m x stopped w restart = (x, booted, skipped, restarted)
+act m (x, (busy, n, l, f), a) booted w probe =
+    ((x, (busy, n, l, f), a), checkedPoll, skipped, idlePoll)
+act m (x, (done, n, l, f), a) booted w probe =
+    ((x, (done, n, l, f), a), running, skipped, idlePoll)
+act m (x, (busy, n, l, f), a) checkedPoll w expire =
+    ((x, (busy, n, l, f), a), overdue, skipped, elapsed)
+act m (x, (busy, n, l, f), a) overdue w reclaim =
+    present running (launch x (ready, n, l, f) a)
+-- The earlier rollback proof does not cover the new unknown delivery.
+act m (x, (busy, n, l, f), a) running w timeoutR =
+    present running (report x (busy, n, resolved, f) a opened)
+-- A worker death did not increment the failure count. Its replacement's
+-- first fingerprint conflict schedules a retry below maxRetries = 2.
+act m (x, (busy, z, l, f), a) running (out conflict) (normal reportS) =
+    ((x, (ready, one, l, f), a), running, pendingAgain, shown pendingAgain)
+act m x p w (normal op) = present p (drive m x w op)
+act m x p w (before op) = hidden p (drive m x w op)
+act m x p w (after op) = hidden p (drive m x w op)
+act m x p w (drop op) = hidden p (drive m x w op)
+act m x p w c = (x, invalid, skipped, bad)
+
+data Frame : Type 0 where
+  frame : Instruction → Signal → Row → Phase → N → N → Actor → Book → Queued → Effects → Lease → Frame
+
+-- The durable logs use the actual resolution. Only a delivered reply
+-- may feed the following report. An unknown result cannot signal success.
+abbrev channel : Signal → Wire
+channel (shown w) = w
+channel u = opened
+
+abbrev walk : Mode → Machine → Process → Wire → Queued → Effects → Script → Seq Frame
+walk m x p w qs es [] = []
+walk m x p w qs es (c ∷ cs) =
+    let y = act m x p w c in
+    let q = enqueue x y.2 qs in
+    let e = addEffect x.1 y.2 es in
+    let d = y.0 in
+    frame c y.3 d.0.0 d.1.0 d.1.1 d.2.0 d.2.2 d.0.1 q e (lease d.1.0 y.1)
+      ∷ walk m d y.1 (channel y.3) q e cs
+
+abbrev traces : Mode → Scripts → Seq (Seq Frame)
+traces m [] = []
+traces m (p ∷ ps) = walk m fresh running skipped noneQueued noEffects p ∷ traces m ps
+
+abbrev faultBlind : Seq (Seq Frame)
+faultBlind = traces ignoreRead faults
+
+abbrev faultChecked : Seq (Seq Frame)
+faultChecked = traces useRead faults
+
+abbrev noKeyBlind : Seq (Seq Frame)
+noKeyBlind = traces ignoreRead (responses (miss bob))
+
+abbrev noKeyRead : Seq (Seq Frame)
+noKeyRead = traces useRead (responses (miss bob))
+
+abbrev noKeyCautious : Seq (Seq Frame)
+noKeyCautious = traces requireProof (responses (miss bob))

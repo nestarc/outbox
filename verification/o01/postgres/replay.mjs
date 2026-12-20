@@ -16,12 +16,27 @@ export async function replay(
   const results = {};
   async function perform(command) {
     const [name, op] = command.split('.');
+    if (name === 'worker') {
+      const replies = {
+        kill: 'killed',
+        restart: 'restarted',
+        probe: 'idle',
+        expire: 'expired',
+      };
+      if (!Object.hasOwn(replies, op))
+        throw new Error('Invalid worker command');
+      await sender.workerControl(op);
+      return { outcome: replies[op] };
+    }
     if (isDelivery(name)) {
       switch (op) {
+        case 'claim':
+        case 'reclaim':
         case 'send':
         case 'sendOther': {
           const event = await sender.dispatch(name);
           if (!event) return { outcome: 'skipped' };
+          if (op === 'claim') return { outcome: 'claimed' };
           return receiver.send(
             name,
             op === 'sendOther' ? 'h0' : event.fingerprint,
@@ -29,6 +44,9 @@ export async function replay(
         }
         case 'timeout':
           return sender.report(name, 'unknown');
+        case 'crashBefore':
+        case 'crashAfter':
+        case 'loseReply':
         case 'rollback':
         case 'commit':
           results[name] = await receiver.finish(name, op);

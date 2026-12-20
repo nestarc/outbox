@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Read only the constructor applications and two nested lists emitted by
 // "antt nf --whole". No evaluation, substitution or policy logic here.
-function parse(text) {
+function parse(text, { tag, arity, read }) {
   const tokens = text.match(/\[\]|[a-zA-Z]+|\S/gu);
   let i = 0;
   function take(want) {
@@ -32,8 +32,8 @@ function parse(text) {
   const paths = list(() => {
     take('(');
     const steps = list(() => {
-      take('sample');
-      return sample(...Array.from({ length: 10 }, term));
+      take(tag);
+      return read(...Array.from({ length: arity }, term));
     });
     take(')');
     return steps;
@@ -42,7 +42,7 @@ function parse(text) {
   return paths;
 }
 
-function lookup(map, k) {
+export function lookup(map, k) {
   assert.ok(Object.hasOwn(map, k), 'Unknown constructor ' + k);
   return map[k];
 }
@@ -108,7 +108,7 @@ const retries = {
   retryReport: 'report',
 };
 
-function commandOf(op) {
+export function commandOf(op) {
   if (typeof op === 'string') return lookup(actions, op);
   if (Object.hasOwn(retries, op[0])) {
     const round = nat(op[1]);
@@ -162,7 +162,7 @@ function receipts(q) {
   ];
 }
 
-function replyOf(w, op, commits) {
+export function replyOf(w, op, commits) {
   if (typeof w === 'string') {
     const outcome = lookup(
       {
@@ -226,13 +226,11 @@ function replyOf(w, op, commits) {
   };
 }
 
-function sample(op, wire, row, phase, count, grant, actor, first, queued, log) {
+export function fields(row, phase, count, grant, actor, first, queued, log) {
   const [kind, generation, approved] = row;
   assert.ok(['pending', 'failed', 'held'].includes(kind));
   const commits = receipts(queued);
   return {
-    command: commandOf(op),
-    reply: replyOf(wire, op, commits),
     row: {
       ...event,
       status: lookup(phases, phase),
@@ -249,8 +247,20 @@ function sample(op, wire, row, phase, count, grant, actor, first, queued, log) {
   };
 }
 
-export function decode(text) {
-  return parse(text).map((steps) => ({
+function sample(op, wire, ...args) {
+  const state = fields(...args);
+  return {
+    command: commandOf(op),
+    reply: replyOf(wire, op, state.commits),
+    ...state,
+  };
+}
+
+export function decode(
+  text,
+  format = { tag: 'sample', arity: 10, read: sample },
+) {
+  return parse(text, format).map((steps) => ({
     commands: steps.map((s) => s.command),
     steps,
   }));

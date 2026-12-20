@@ -1,0 +1,189 @@
+{
+  "kernel": "new",
+  "anttSHA256": "98a0af2212166c8a464f0673eb021131fff2f1a85bf2cf1a1cab35fc2bc59b6a",
+  "checkerSHA256": "70a442325dc371e5ac8a6283aae11755cbb767a423af7d6bbea8a87bd9938794",
+  "sourceSHA256": "e1a9bca51364b548973a24aaab705c8afb2bdbe6d0d91a78cf202046b6ef0391",
+  "pathsSHA256": "0c83f5b5a5abc3395017321bcec5d3cdc6e02ce9a028754c67c4d244071d0bb8",
+  "checks": [
+    {
+      "tokenCheck": false,
+      "keyGate": false,
+      "terms": [
+        "step",
+        "drive",
+        "act",
+        "walk",
+        "faultBlind",
+        "noKeyBlind"
+      ],
+      "admitted": 131,
+      "rejected": 0,
+      "holes": 0,
+      "coreItems": 454,
+      "coreSHA256": "fe461796e224cb14d63adf918b8f63853842c4a64028915d91a0246e1892176c"
+    },
+    {
+      "tokenCheck": true,
+      "keyGate": false,
+      "terms": [
+        "step",
+        "drive",
+        "act",
+        "walk",
+        "faultBlind",
+        "faultChecked",
+        "noKeyBlind",
+        "noKeyRead",
+        "noKeyCautious"
+      ],
+      "admitted": 131,
+      "rejected": 0,
+      "holes": 0,
+      "coreItems": 454,
+      "coreSHA256": "46c3325cf418d5982607ea130c5bc61a8c62c310a186cdbe348664bbe26d18b9"
+    },
+    {
+      "tokenCheck": true,
+      "keyGate": true,
+      "terms": [
+        "step",
+        "drive",
+        "act",
+        "walk",
+        "faultChecked"
+      ],
+      "admitted": 131,
+      "rejected": 0,
+      "holes": 0,
+      "coreItems": 454,
+      "coreSHA256": "da2d4440ed6331e333156e857b033a2618f8bd0a4b92b5e23266b14a0910f476"
+    }
+  ],
+  "runs": 212,
+  "steps": 3364,
+  "inputSHA256": "15aa90a712d8b39dc79e23ea20f46dd134c618f533ae909971ad17e80d63a2ad",
+  "expectedSHA256": "9c01c4593bca120b121b2d2e4775a06dd524c39425f7ebdd0ba24483a08453cb",
+  "crashSHA256": "5dadfcfe70ea7dabd338d2a411c74b2cfe974fee85a902822a7eee1ea72bb308",
+  "calls": {
+    "emitted": 212,
+    "published": 645,
+    "reported": 605,
+    "killed": 44,
+    "abandoned": 40,
+    "restarted": 44,
+    "probes": 800,
+    "expired": 40
+  },
+  "observedSHA256": "9c01c4593bca120b121b2d2e4775a06dd524c39425f7ebdd0ba24483a08453cb",
+  "fullTraceSHA256": "5df6e899d797e4320c7827013941c5c46e4c2ac08ba1547dd3a292d392286aad",
+  "policies": {
+    "A": {
+      "runs": 53,
+      "steps": 841,
+      "staleQueue": 2,
+      "duplicate": 29,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 52,
+      "queues": 58,
+      "effects": 81,
+      "senderWaits": 3,
+      "receiverWaits": 0,
+      "sender": {
+        "crashBefore": 3,
+        "crashAfter": 6,
+        "loseReply": 6
+      },
+      "receiver": {
+        "crashBefore": 9,
+        "crashAfter": 11,
+        "loseReply": 11
+      },
+      "replayed": 21,
+      "pending": 0,
+      "failed": 1
+    },
+    "B": {
+      "runs": 53,
+      "steps": 841,
+      "staleQueue": 0,
+      "duplicate": 29,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 52,
+      "queues": 58,
+      "effects": 81,
+      "senderWaits": 3,
+      "receiverWaits": 0,
+      "sender": {
+        "crashBefore": 3,
+        "crashAfter": 6,
+        "loseReply": 6
+      },
+      "receiver": {
+        "crashBefore": 9,
+        "crashAfter": 11,
+        "loseReply": 11
+      },
+      "replayed": 21,
+      "pending": 0,
+      "failed": 1
+    },
+    "C": {
+      "runs": 53,
+      "steps": 841,
+      "staleQueue": 0,
+      "duplicate": 23,
+      "recovered": 4,
+      "conflict": 2,
+      "manual": 0,
+      "sent": 46,
+      "queues": 52,
+      "effects": 75,
+      "senderWaits": 3,
+      "receiverWaits": 0,
+      "sender": {
+        "crashBefore": 3,
+        "crashAfter": 6,
+        "loseReply": 6
+      },
+      "receiver": {
+        "crashBefore": 9,
+        "crashAfter": 11,
+        "loseReply": 11
+      },
+      "replayed": 21,
+      "pending": 0,
+      "failed": 7
+    },
+    "D": {
+      "runs": 53,
+      "steps": 841,
+      "staleQueue": 0,
+      "duplicate": 0,
+      "recovered": 18,
+      "conflict": 9,
+      "manual": 3,
+      "sent": 36,
+      "queues": 49,
+      "effects": 51,
+      "senderWaits": 3,
+      "receiverWaits": 51,
+      "sender": {
+        "crashBefore": 3,
+        "crashAfter": 6,
+        "loseReply": 6
+      },
+      "receiver": {
+        "crashBefore": 9,
+        "crashAfter": 11,
+        "loseReply": 11
+      },
+      "replayed": 21,
+      "pending": 3,
+      "failed": 14
+    }
+  }
+}

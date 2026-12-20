@@ -34,17 +34,26 @@ export function jsonl(rows) {
   return rows.map((row) => JSON.stringify(row, canonical) + '\n').join('');
 }
 
-export function generateCorpus(extra, identifyPaths, enumerate) {
+export function generateCorpus(
+  extra,
+  identifyPaths,
+  enumerate,
+  {
+    readRows = decode,
+    terms: common = ['step', 'drive', 'execute'],
+    options = {},
+  } = {},
+) {
   const checks = [];
   const inputs = [];
   const expected = [];
   withProject(({ verify, normalize }) => {
     function expand(tokenCheck, keyGate, names) {
-      const terms = ['step', 'drive', 'execute', ...names];
+      const terms = [...common, ...names];
       const checked = verify(program(tokenCheck, keyGate) + extra, terms);
       checks.push({ tokenCheck, keyGate, terms, ...checked });
       return Object.fromEntries(
-        names.map((name) => [name, decode(normalize(name))]),
+        names.map((name) => [name, readRows(normalize(name))]),
       );
     }
     function add(policy, available, unavailable = []) {
@@ -60,7 +69,7 @@ export function generateCorpus(extra, identifyPaths, enumerate) {
         );
       for (const [i, { commands, keyAvailable, steps }] of paths.entries()) {
         const id = ids[i];
-        inputs.push({ policy, id, keyAvailable, commands });
+        inputs.push({ policy, id, keyAvailable, commands, ...options });
         expected.push({ policy, id, keyAvailable, steps });
       }
     }

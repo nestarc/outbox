@@ -142,29 +142,65 @@ function resolveRetry(db, id, op) {
     : { outcome: 'queued', receipt };
 }
 
-function step(sender, receiver, policy, command) {
+function step(sender, receiver, policy, command, responses) {
   const [name, op, extra] = command.split('.');
   if (extra !== undefined || (op === 'sendOther' && name !== 'A')) {
     throw new Error('Invalid command ' + command);
   }
+  if (name === 'worker') {
+    if (op === 'kill') return { outcome: 'killed' };
+    if (op === 'restart') return { outcome: 'restarted' };
+    if (op === 'probe' && ['PROCESSING', 'SENT'].includes(sender.row.status))
+      return { outcome: 'idle' };
+    if (op === 'expire' && sender.lease === 'live') {
+      sender.lease = 'expired';
+      return { outcome: 'expired' };
+    }
+    throw new Error('Invalid worker command ' + command);
+  }
   if (isDelivery(name)) {
     switch (op) {
+      case 'reclaim':
+      case 'claim':
       case 'send':
       case 'sendOther':
-        if (sender.row.status !== 'PENDING') return { outcome: 'skipped' };
+        if (op === 'reclaim') {
+          if (sender.lease !== 'expired')
+            throw new Error('Lease is not expired');
+        } else if (sender.row.status !== 'PENDING')
+          return { outcome: 'skipped' };
         sender.row.status = 'PROCESSING';
         sender.active = name;
+        if ('lease' in sender) sender.lease = 'live';
         sender.observed[name] = 'unknown';
-        return receive(receiver, name, op);
+        if (op === 'claim') return { outcome: 'claimed' };
+        return receive(receiver, name, op === 'reclaim' ? 'send' : op);
+      case 'crashBefore':
+      case 'crashAfter':
+      case 'loseReply': {
+        const actual = receive(
+          receiver,
+          name,
+          op === 'crashBefore' ? 'rollback' : 'commit',
+        );
+        if (['waiting', 'skipped'].includes(actual.outcome))
+          throw new Error('No receiver resolution');
+        responses[name] = 'unknown';
+        return { outcome: 'unknown' };
+      }
       case 'commit':
-      case 'rollback':
-        return receive(receiver, name, op);
+      case 'rollback': {
+        const reply = receive(receiver, name, op);
+        responses[name] = reply.outcome;
+        return reply;
+      }
       case 'timeout':
         return report(sender, name, 'unknown');
       case 'report':
-        return report(sender, name, receiver.attempts[name]?.state);
+        if (!responses[name]) throw new Error('No reply yet');
+        return report(sender, name, responses[name]);
       case 'confirmRollback':
-        if (receiver.attempts[name]?.state !== 'rolledBack')
+        if (responses[name] !== 'rolledBack')
           throw new Error('No rollback proof');
         sender.observed[name] = 'rolledBack';
         return { outcome: 'confirmed' };
@@ -172,7 +208,14 @@ function step(sender, receiver, policy, command) {
   }
   if (
     sender.prepared &&
-    !['apply', 'commit', 'loseReply', 'rollback'].includes(op)
+    ![
+      'apply',
+      'commit',
+      'loseReply',
+      'rollback',
+      'crashBefore',
+      'crashAfter',
+    ].includes(op)
   ) {
     throw new Error('Sender transaction still open');
   }
@@ -222,6 +265,16 @@ function step(sender, receiver, policy, command) {
       }
       case 'apply':
         return prepareRetry(sender, name, policy);
+      case 'crashBefore':
+      case 'crashAfter':
+        if (sender.prepared !== name)
+          throw new Error('No prepared transaction');
+        resolveRetry(
+          sender,
+          name,
+          op === 'crashBefore' ? 'rollback' : 'commit',
+        );
+        return { outcome: 'unknown' };
       case 'commit':
       case 'loseReply':
       case 'rollback':
@@ -231,7 +284,11 @@ function step(sender, receiver, policy, command) {
   throw new Error('Unknown command ' + command);
 }
 
-export function simulate(commands, policyName, { keyAvailable = true } = {}) {
+export function simulate(
+  commands,
+  policyName,
+  { keyAvailable = true, includeLease = false } = {},
+) {
   if (!Object.hasOwn(policies, policyName)) throw new Error('Unknown policy');
   const policy = policies[policyName];
   const sender = {
@@ -253,8 +310,12 @@ export function simulate(commands, policyName, { keyAvailable = true } = {}) {
     attempts: {},
     commits: [],
   };
+  if (includeLease) sender.lease = null;
+  // Only messages on this channel can be reported or used as evidence.
+  const responses = {};
   const trace = commands.map((command) => {
-    const reply = step(sender, receiver, policy, command);
+    const reply = step(sender, receiver, policy, command, responses);
+    if (includeLease && sender.row.status !== 'PROCESSING') sender.lease = null;
     return structuredClone({ command, reply, sender, receiver });
   });
   return { trace, sender, receiver };

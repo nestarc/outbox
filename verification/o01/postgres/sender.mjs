@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { trackQuery, waitForBlock } from './fixture.mjs';
+import { crashSession, trackQuery, waitForBlock } from './fixture.mjs';
 
 const require = createRequire(import.meta.url);
 require('ts-node/register/transpile-only');
@@ -102,6 +102,10 @@ export async function createSender({ observer, worker, ...operators }, driver) {
       [eventId, name],
     );
     return rows[0];
+  }
+
+  async function workerControl(op) {
+    await driver[op](eventId);
   }
 
   async function reportInSql(name, outcome) {
@@ -263,11 +267,15 @@ export async function createSender({ observer, worker, ...operators }, driver) {
 
   async function resolve(id, op) {
     if (prepared !== id) return { outcome: 'skipped' };
-    const sql = op === 'rollback' ? 'ROLLBACK' : 'COMMIT';
-    assert.equal((await operators[id].query(sql)).command, sql);
+    if (op !== 'crashBefore') {
+      const sql = op === 'rollback' ? 'ROLLBACK' : 'COMMIT';
+      assert.equal((await operators[id].query(sql)).command, sql);
+    }
+    const crash = op === 'crashBefore' || op === 'crashAfter';
+    if (crash) operators[id] = await crashSession(observer, id, operators[id]);
     prepared = null;
     if (op === 'rollback') return { outcome: 'rolledBack' };
-    if (op === 'loseReply') return { outcome: 'unknown' };
+    if (crash || op === 'loseReply') return { outcome: 'unknown' };
     const {
       rows: [receipt],
     } = await observer.query(
@@ -290,6 +298,8 @@ export async function createSender({ observer, worker, ...operators }, driver) {
       case 'commit':
       case 'rollback':
       case 'loseReply':
+      case 'crashBefore':
+      case 'crashAfter':
         return resolve(id, op);
       case 'revoke':
         if (id === 'grant')
@@ -320,7 +330,9 @@ export async function createSender({ observer, worker, ...operators }, driver) {
     const [events, grants, approvals, deliveries, receipts] =
       await observer.query(`
       SELECT tenant_id AS "tenantId", id AS "eventId", status, retry_count AS "retryCount",
-        failure_token AS "failureToken", (SELECT name FROM deliveries WHERE claim=claim_token) AS active
+        failure_token AS "failureToken", (SELECT name FROM deliveries WHERE claim=claim_token) AS active,
+        CASE WHEN lease_expires_at IS NULL THEN NULL
+             WHEN lease_expires_at > now() THEN 'live' ELSE 'expired' END AS lease
         FROM outbox_events;
       SELECT issuance, active FROM authority;
       SELECT id, tenant_id AS "tenantId", event_id AS "eventId", failure_token AS "failureToken",
@@ -328,11 +340,12 @@ export async function createSender({ observer, worker, ...operators }, driver) {
       SELECT name, outcome FROM deliveries;
       SELECT ${receiptFields} FROM receipts ORDER BY seq`);
     assert.equal(events.rowCount, 1);
-    const { active, ...row } = events.rows[0];
+    const { active, lease, ...row } = events.rows[0];
     const authority = grants.rows[0];
     return {
       row: normalize(row),
       active,
+      ...(driver?.kill ? { lease } : {}),
       issued: tokens.size,
       grant: authority.active ? authority.issuance : null,
       issuedGrants: authority.issuance,
@@ -349,5 +362,5 @@ export async function createSender({ observer, worker, ...operators }, driver) {
     };
   }
 
-  return { reset, dispatch, report, control, snapshot };
+  return { reset, dispatch, report, control, workerControl, snapshot };
 }

@@ -7,7 +7,10 @@ const payload = 'h1';
 
 // The host schedules commands, records observations and applies the returned
 // tags. Only the receiver sees its open transactions and live business key.
-export function replay({ policy, commands, keyAvailable = true }, call) {
+export function replay(
+  { policy, commands, keyAvailable = true, includeLease = false },
+  call,
+) {
   assert.ok(['A', 'B', 'C', 'D'].includes(policy));
   const unique = policy === 'D' && keyAvailable;
   const row = {
@@ -189,6 +192,46 @@ export function replay({ policy, commands, keyAvailable = true }, call) {
 
   function perform(command) {
     const [id, op] = command.split('.');
+    // Lease recovery and the transport's response channel belong to the
+    // host. Execute the corresponding MIR commit/abort even when hidden.
+    if (id === 'worker') {
+      if (op === 'kill') return { outcome: 'killed' };
+      if (op === 'restart') return { outcome: 'restarted' };
+      if (op === 'probe') {
+        assert.ok(['SENT', 'PROCESSING'].includes(row.status));
+        return { outcome: 'idle' };
+      }
+      assert.equal(op, 'expire');
+      assert.equal(state.lease, 'live');
+      state.lease = 'expired';
+      return { outcome: 'expired' };
+    }
+    if (op === 'reclaim') {
+      assert.equal(state.lease, 'expired');
+      row.status = 'PENDING';
+      return delivery(id, 'send');
+    }
+    if (op === 'claim') {
+      assert.equal(row.status, 'PENDING');
+      active = id;
+      row.status = 'PROCESSING';
+      observed.set(id, 'unknown');
+      return { outcome: 'claimed' };
+    }
+    if (
+      op === 'crashBefore' ||
+      op === 'crashAfter' ||
+      (op === 'loseReply' && isDelivery(id))
+    ) {
+      const resolution = op === 'crashBefore' ? 'rollback' : 'commit';
+      const reply = isDelivery(id)
+        ? delivery(id, resolution)
+        : sender(id, resolution);
+      if (reply.outcome === 'skipped') return reply;
+      assert.notEqual(reply.outcome, 'waiting');
+      if (isDelivery(id)) attempts.get(id).outcome = 'unknown';
+      return { outcome: 'unknown' };
+    }
     if (isDelivery(id)) return delivery(id, op);
     const review = reviews.get(id);
     switch (op) {
@@ -225,6 +268,9 @@ export function replay({ policy, commands, keyAvailable = true }, call) {
 
   return commands.map((command) => {
     const reply = perform(command);
+    if (includeLease && command !== 'worker.expire') {
+      state.lease = row.status === 'PROCESSING' ? 'live' : null;
+    }
     return structuredClone({ command, reply, ...state });
   });
 }

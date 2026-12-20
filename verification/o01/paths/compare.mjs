@@ -8,6 +8,7 @@ export function observe({ command, reply, sender, receiver }) {
     command,
     reply,
     row,
+    ...('lease' in sender ? { lease: sender.lease } : {}),
     issued,
     grant,
     prepared,

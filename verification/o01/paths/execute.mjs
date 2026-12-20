@@ -9,7 +9,11 @@ import { createWorker } from './worker.mjs';
 export async function execute(
   t,
   inputs,
-  { operators = ['x', 'y', 'z'], attempts = ['A', 'B', 'R', 'S'] } = {},
+  {
+    operators = ['x', 'y', 'z'],
+    attempts = ['A', 'B', 'R', 'S'],
+    processWorker,
+  } = {},
 ) {
   const [source, target] = await Promise.all([
     connect(t, 'sender', ['observer', 'worker', ...operators]),
@@ -18,13 +22,14 @@ export async function execute(
   assert.notEqual(source.cluster, target.cluster);
   const { observer, reader } = target;
   const workers = Object.fromEntries(attempts.map((id) => [id, target[id]]));
-  const driver = createWorker(source.worker);
-  const [sender, receiver] = await Promise.all([
-    createSender(source, driver),
-    createReceiver({ observer, reader, workers }),
-  ]);
+  const driver = processWorker
+    ? await processWorker(source.observer)
+    : createWorker(source.worker);
   const raw = [];
+  let receiver;
   try {
+    const sender = await createSender(source, driver);
+    receiver = await createReceiver({ observer, reader, workers });
     for (const { policy, id, keyAvailable, commands } of inputs) {
       try {
         const trace = await replay(
@@ -42,17 +47,18 @@ export async function execute(
       }
     }
   } finally {
-    await Promise.all([driver.close(), receiver.close()]);
+    await Promise.all([driver.close(), receiver?.close()]);
   }
   // Fail if the SQL-only O01-2 worker was used, even if its state matches.
   const deliveries = raw.reduce(
     (sum, run) => sum + Object.keys(run.trace.at(-1).sender.observed).length,
     0,
   );
-  assert.deepEqual(driver.calls, {
-    emitted: inputs.length,
-    published: deliveries,
-    reported: deliveries,
-  });
+  assert.equal(driver.calls.emitted, inputs.length);
+  assert.equal(driver.calls.published, deliveries);
+  assert.equal(
+    driver.calls.reported + (driver.calls.abandoned ?? 0),
+    deliveries,
+  );
   return { raw, calls: driver.calls };
 }
