@@ -82,7 +82,14 @@ R·S는 재전송, x·y·z는 서로 다른 승인을 뜻한다.
 - **롤백 증거의 범위** — `unprotected/before`에서 A·B의 롤백을 확인한 뒤 R이 커밋 전에 종료된다. 수신 원장은 비어 있지만 송신자는 R의 결과를 모른다. D는 18단계에 수동 확인으로 넘긴다. 같은 장애에서 고유 키가 있는 `response/before/read`는 새 승인으로 진행해 22단계에 업무 한 건과 `SENT`를 남긴다.
 - **지연 커밋과 리스 회수** — `worker/changed/during-send`의 2단계에 폴러를 종료하고 5단계에 리스를 만료시켰다. D에서 6단계에 새 시도 S의 INSERT가 A를 기다렸다. 7단계에 A가 커밋하자 8단계에 S는 지문 충돌을 반환하고 최초 결과를 보존했다. 9단계에 D는 `PENDING`, A·B·C는 중복 업무 두 건과 `SENT`를 기록했다.
 
-## 재현
+## 현재 재현
+
+Node.js 22 이상, 개발 의존성(`npm ci`), Docker로
+`sh verification/o01/postgres/run.sh --crash`를 실행한다.
+DB 실행기는 [고정한 입력과 기대값](../frozen/README.md)을 읽는다.
+Rattle·AnTT 신규 적용은 중단했으며 아래 생성 절차는 최초 실험 기록이다.
+
+## 최초 생성과 대조
 
 저장소 루트에서 Node.js 22 이상, 개발 의존성(`npm ci`), Docker,
 [AnTT와 antt-core](../antt/README.md#도구가-없는-경우)를 준비한다.

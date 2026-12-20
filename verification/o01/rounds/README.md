@@ -58,7 +58,14 @@ x·y·z는 운영자를, x2·x3·x4 등은 같은 운영자가 새로 받은 승
 - **과거 승인이 현재 실패를 변경** — `mixed/1-2`의 48단계에 x4가 롤백했다. 정책 A는 49단계에 y의 F1 승인을 받아 50단계에 F4를 재등록했다. B·C·D는 49·51단계에 두 과거 요청에 `stale`을 반환하고 54단계에 x4로 F4를 재등록했다. 네 실행 모두 57단계에 `SENT`가 됐다.
 - **최초 전송이 마지막 재전송 중 커밋** — `late/same/during-send`의 53단계에 S가 시작됐다. D에서 S는 실제로 A를 기다렸다. 54단계에 A가 커밋하자 55단계에 D는 `result-A`를 복구했고 A·B·C는 두 번째 업무를 확정했다. `late/changed/during-send`에서 D는 `h0`과 `result-A`를 유지하고 `conflict`를 반환했다. 56단계에 송신 행은 `FAILED`, F5, 실패 횟수 6이었다.
 
-## 재현
+## 현재 재현
+
+Node.js 22 이상, 개발 의존성(`npm ci`), Docker로
+`sh verification/o01/postgres/run.sh --rounds`를 실행한다.
+DB 실행기는 [고정한 입력과 기대값](../frozen/README.md)을 읽는다.
+Rattle·AnTT 신규 적용은 중단했으며 아래 생성 절차는 최초 실험 기록이다.
+
+## 최초 생성과 대조
 
 저장소 루트에서 Node.js 22 이상, 개발 의존성(`npm ci`), Docker,
 [AnTT와 antt-core](../antt/README.md#도구가-없는-경우)를 준비한다.

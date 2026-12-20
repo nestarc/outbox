@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Logger } from '@nestjs/common';
+import { load } from '../frozen/load.mjs';
 import { check } from '../paths/check.mjs';
 import { counts } from '../paths/compare.mjs';
 import { execute } from '../paths/execute.mjs';
-import { generate } from './generate.mjs';
 import { createProcessWorker } from './process.mjs';
 
 function summarize(runs, policy) {
@@ -44,7 +44,7 @@ function summarize(runs, policy) {
 
 test('O01-6 / lost replies, terminated DB sessions and SIGKILL of the Outbox poller', async (t) => {
   Logger.overrideLogger(false);
-  const corpus = generate();
+  const corpus = load('crash');
   const execution = await execute(t, corpus.inputs, {
     processWorker: createProcessWorker,
   });

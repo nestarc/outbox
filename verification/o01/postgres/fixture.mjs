@@ -3,6 +3,8 @@ import { Client } from 'pg';
 import { isDelivery } from '../commands.mjs';
 
 const sessions = new WeakMap();
+const schema = process.env.O01_SCHEMA ?? 'public';
+assert.ok(['public', 'o01_paths', 'o01_rounds', 'o01_crash'].includes(schema));
 
 export function createClient(role, name) {
   const database = 'o01_' + role;
@@ -17,7 +19,7 @@ export function createClient(role, name) {
     password,
     application_name: database + '_' + name,
     connectionTimeoutMillis: 5000,
-    options: '-c statement_timeout=20000 -c search_path=public',
+    options: '-c statement_timeout=20000 -c search_path=' + schema,
   });
 }
 
@@ -34,16 +36,21 @@ export async function connect(t, role, names) {
   );
   const pids = Object.values(clients).map((c) => c.processID);
   assert.equal(new Set(pids).size, names.length);
+  // Each stage installs its own migrations in the same two disposable DBs.
+  if (schema !== 'public')
+    await clients.observer.query('CREATE SCHEMA ' + schema);
   const {
     rows: [server],
   } = await clients.observer.query(
     `SELECT system_identifier::text AS cluster, current_database() AS db,
+            current_schema() AS namespace,
             current_setting('server_version') AS version FROM pg_control_system()`,
   );
   assert.equal(server.db, database);
+  assert.equal(server.namespace, schema);
   sessions.set(clients.observer, { role, clients });
   t.diagnostic(
-    `${database} PostgreSQL ${server.version}, cluster ${server.cluster}, ${pids.length} sessions`,
+    `${database}.${schema} PostgreSQL ${server.version}, cluster ${server.cluster}, ${pids.length} sessions`,
   );
   return { ...clients, cluster: server.cluster };
 }

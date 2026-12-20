@@ -6,7 +6,14 @@ PostgreSQL 서버에서 얻은 관측값을 단계마다 비교했다. 정책 C�
 조회해도 10개 경로에서 업무가 중복됐다. D는 중복 없이 최초 결과를 6회
 복구했고, 안전하게 재전송할 근거가 없는 2건을 보류했다.
 
-## 재현
+## 현재 재현
+
+Node.js 22 이상, 개발 의존성(`npm ci`), Docker로
+`sh verification/o01/postgres/run.sh --paths`를 실행한다.
+DB 실행기는 [고정한 입력과 기대값](../frozen/README.md)을 읽는다.
+Rattle·AnTT 신규 적용은 중단했으며 아래 생성 절차는 최초 실험 기록이다.
+
+## 최초 생성과 대조
 
 저장소 루트에서 Node.js 22 이상, 개발 의존성, 로컬 Docker와
 [O01-3에서 사용한 AnTT 도구](../antt/README.md#도구가-없는-경우)를 쓴다.
@@ -21,7 +28,7 @@ sh verification/o01/postgres/run.sh --paths
 ```
 
 앞의 두 Node 명령으로 DB 없이 생성 결과와 JS 모델을 검사할 수 있다.
-마지막 명령은 AnTT를 다시 실행하고 [실행 스크립트](../postgres/run.sh)가 만든
+마지막 명령은 [실행 스크립트](../postgres/run.sh)가 만든
 `postgres:16-alpine` 컨테이너 두 개에서 대조한다. 임의의 비밀번호와 루프백
 포트, 임시 데이터 디렉터리를 사용한다. 기존 `DATABASE_URL`은 읽지 않는다.
 종료할 때 이번 실행에서 만든 두 컨테이너를 제거한다.

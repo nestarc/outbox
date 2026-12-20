@@ -1,0 +1,128 @@
+{
+  "runs": 212,
+  "steps": 3364,
+  "inputSHA256": "15aa90a712d8b39dc79e23ea20f46dd134c618f533ae909971ad17e80d63a2ad",
+  "expectedSHA256": "9c01c4593bca120b121b2d2e4775a06dd524c39425f7ebdd0ba24483a08453cb",
+  "calls": {
+    "emitted": 212,
+    "published": 645,
+    "reported": 605,
+    "killed": 44,
+    "abandoned": 40,
+    "restarted": 44,
+    "probes": 800,
+    "expired": 40
+  },
+  "observedSHA256": "9c01c4593bca120b121b2d2e4775a06dd524c39425f7ebdd0ba24483a08453cb",
+  "fullTraceSHA256": "5df6e899d797e4320c7827013941c5c46e4c2ac08ba1547dd3a292d392286aad",
+  "policies": {
+    "A": {
+      "runs": 53,
+      "steps": 841,
+      "staleQueue": 2,
+      "duplicate": 29,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 52,
+      "queues": 58,
+      "effects": 81,
+      "senderWaits": 3,
+      "receiverWaits": 0,
+      "sender": {
+        "crashBefore": 3,
+        "crashAfter": 6,
+        "loseReply": 6
+      },
+      "receiver": {
+        "crashBefore": 9,
+        "crashAfter": 11,
+        "loseReply": 11
+      },
+      "replayed": 21,
+      "pending": 0,
+      "failed": 1
+    },
+    "B": {
+      "runs": 53,
+      "steps": 841,
+      "staleQueue": 0,
+      "duplicate": 29,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 52,
+      "queues": 58,
+      "effects": 81,
+      "senderWaits": 3,
+      "receiverWaits": 0,
+      "sender": {
+        "crashBefore": 3,
+        "crashAfter": 6,
+        "loseReply": 6
+      },
+      "receiver": {
+        "crashBefore": 9,
+        "crashAfter": 11,
+        "loseReply": 11
+      },
+      "replayed": 21,
+      "pending": 0,
+      "failed": 1
+    },
+    "C": {
+      "runs": 53,
+      "steps": 841,
+      "staleQueue": 0,
+      "duplicate": 23,
+      "recovered": 4,
+      "conflict": 2,
+      "manual": 0,
+      "sent": 46,
+      "queues": 52,
+      "effects": 75,
+      "senderWaits": 3,
+      "receiverWaits": 0,
+      "sender": {
+        "crashBefore": 3,
+        "crashAfter": 6,
+        "loseReply": 6
+      },
+      "receiver": {
+        "crashBefore": 9,
+        "crashAfter": 11,
+        "loseReply": 11
+      },
+      "replayed": 21,
+      "pending": 0,
+      "failed": 7
+    },
+    "D": {
+      "runs": 53,
+      "steps": 841,
+      "staleQueue": 0,
+      "duplicate": 0,
+      "recovered": 18,
+      "conflict": 9,
+      "manual": 3,
+      "sent": 36,
+      "queues": 49,
+      "effects": 51,
+      "senderWaits": 3,
+      "receiverWaits": 51,
+      "sender": {
+        "crashBefore": 3,
+        "crashAfter": 6,
+        "loseReply": 6
+      },
+      "receiver": {
+        "crashBefore": 9,
+        "crashAfter": 11,
+        "loseReply": 11
+      },
+      "replayed": 21,
+      "pending": 3,
+      "failed": 14
+    }
+  }
+}

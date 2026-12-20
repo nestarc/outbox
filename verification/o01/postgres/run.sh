@@ -2,6 +2,7 @@
 # Use fresh, loopback-only servers. Never read a developer's DATABASE_URL.
 set -eu
 cd "$(dirname "$0")/../../.."
+unset O01_SCHEMA
 
 if [ "$#" -eq 0 ]; then
   suite=verification/o01/postgres/replay.test.mjs
@@ -11,8 +12,14 @@ elif [ "$#" -eq 1 ] && [ "$1" = "--rounds" ]; then
   suite=verification/o01/rounds/postgres.test.mjs
 elif [ "$#" -eq 1 ] && [ "$1" = "--crash" ]; then
   suite=verification/o01/crash/postgres.test.mjs
+elif [ "$#" -eq 1 ] && [ "$1" = "--frozen" ]; then
+  suite=frozen
+  if [ -n "${O01_TRACE_FILE:-}${O01_FULL_TRACE_FILE:-}${O01_RESULTS_FILE:-}" ]; then
+    echo 'Use O01_OUTPUT_DIR for --frozen instead of single-suite output files' >&2
+    exit 2
+  fi
 else
-  echo 'Usage: sh verification/o01/postgres/run.sh [--paths|--rounds|--crash]' >&2
+  echo 'Usage: sh verification/o01/postgres/run.sh [--frozen|--paths|--rounds|--crash]' >&2
   exit 2
 fi
 
@@ -53,4 +60,18 @@ sender_address=$(docker port "$sender" 5432/tcp)
 receiver_address=$(docker port "$receiver" 5432/tcp)
 export O01_SENDER_PORT="${sender_address#127.0.0.1:}"
 export O01_RECEIVER_PORT="${receiver_address#127.0.0.1:}"
-node --test "$suite"
+if [ "$suite" = frozen ]; then
+  for stage in paths rounds crash; do
+    export O01_SCHEMA="o01_$stage"
+    if [ -n "${O01_OUTPUT_DIR:-}" ]; then
+      dest="$O01_OUTPUT_DIR/$stage"
+      mkdir "$dest"
+      export O01_TRACE_FILE="$dest/observed.jsonl"
+      export O01_FULL_TRACE_FILE="$dest/full.jsonl"
+      export O01_RESULTS_FILE="$dest/results.json"
+    fi
+    node --test "verification/o01/$stage/postgres.test.mjs"
+  done
+else
+  node --test "$suite"
+fi

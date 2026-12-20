@@ -1,5 +1,14 @@
 # O01-1 · 이전 전송이 뒤늦게 커밋될 때의 조건부 재시도
 
+**현재 검증 방침 (2026-12-20)** — 새 작업에 Rattle과 AnTT를 적용하지 않는다.
+기존 증명·반례·실험 자료는 보존한다. O01-4~6은 [고정 JSONL과 SHA-256](frozen/README.md)을
+사용해 두 도구 없이 실제 Outbox와 PostgreSQL 두 서버에서 재현한다.
+
+```sh
+node --test verification/o01/model.test.mjs verification/o01/frozen/*.test.mjs
+sh verification/o01/postgres/run.sh --frozen
+```
+
 **B의 롤백과 빈 완료 조회만으로는 재전송이 안전하다고 판단할 수 없다.**
 A의 수신 트랜잭션이 여전히 커밋할 수 있다. 조회 직후 A가 커밋한 사례에서
 실패 토큰과 완료 기록을 모두 검사한 정책 C도 업무를 두 번 확정했다.

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Logger } from '@nestjs/common';
+import { load } from '../frozen/load.mjs';
 import { check } from '../paths/check.mjs';
 import { counts } from '../paths/compare.mjs';
 import { execute } from '../paths/execute.mjs';
-import { generate } from './generate.mjs';
 
 function summarize(runs, policy) {
   const stats = counts(runs);
@@ -30,7 +30,7 @@ function summarize(runs, policy) {
 
 test('O01-5 / three concurrent operators and repeated failures on two PostgreSQL servers', async (t) => {
   Logger.overrideLogger(false);
-  const corpus = generate();
+  const corpus = load('rounds');
   const execution = await execute(t, corpus.inputs, {
     operators: ['', '2', '3', '4'].flatMap((g) => ['x' + g, 'y' + g, 'z' + g]),
     attempts: ['A', 'B', 'R1', 'R2', 'R3', 'S'],

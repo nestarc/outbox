@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Logger } from '@nestjs/common';
-import { hash } from '../antt/tools.mjs';
+import { load } from '../frozen/load.mjs';
+import { hash, jsonl } from '../jsonl.mjs';
 import { schedules } from '../model.mjs';
 import { check } from './check.mjs';
 import { counts } from './compare.mjs';
 import { execute } from './execute.mjs';
-import { generate, jsonl } from './generate.mjs';
 
 // Preserve O01-2's original JSONL order and all fields, including the
 // auxiliary host/receiver state outside the AnTT projection.
@@ -29,9 +29,9 @@ function baseline(raw) {
   return digest;
 }
 
-test('O01-4 / Outbox and two PostgreSQL servers agree with AnTT', async (t) => {
+test('O01-4 / Outbox and two PostgreSQL servers match frozen paths', async (t) => {
   Logger.overrideLogger(false); // Injected publish failures are intentional.
-  const corpus = generate();
+  const corpus = load('paths');
   const execution = await execute(t, corpus.inputs);
   await check(
     t,

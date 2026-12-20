@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { hash } from '../antt/tools.mjs';
+import { hash, jsonl } from '../jsonl.mjs';
 import { simulate } from '../model.mjs';
 import { compare, observe } from './compare.mjs';
-import { jsonl } from './generate.mjs';
 
-// Expectations never enter the DB runner. Compare both the AnTT projection
+// Expectations never enter the DB runner. Compare both the frozen projection
 // and all host state before writing any evidence.
 export async function check(
   t,
-  { inputs, expected, summary },
+  { inputs, expected, summary, previous },
   { raw, calls },
   summarize,
   extra,
@@ -22,7 +21,7 @@ export async function check(
     assert.equal(policy, inputs[i].policy);
     assert.equal(id, inputs[i].id);
     const steps = trace.map(observe);
-    compare(inputs[i], steps, expected[i].steps, 'PostgreSQL vs AnTT');
+    compare(inputs[i], steps, expected[i].steps, 'PostgreSQL vs frozen JSONL');
     const reference = simulate(commands, policy, inputs[i]);
     compare(inputs[i], trace, reference.trace, 'PostgreSQL vs JS');
     return { policy, id, keyAvailable, steps };
@@ -46,6 +45,11 @@ export async function check(
     ...extra?.(raw),
     policies,
   };
+  // Check every reproduced metric, including full host state, against the
+  // original run. Its proof metadata does not belong in a replay report.
+  for (const [key, value] of Object.entries(result))
+    assert.deepEqual(value, previous[key], 'Historical ' + key);
+  t.diagnostic(`${result.runs} runs, ${result.steps} steps matched`);
   t.diagnostic('Observation SHA-256 ' + observedSHA256);
   t.diagnostic('Full trace SHA-256 ' + result.fullTraceSHA256);
   if (process.env.O01_TRACE_FILE)

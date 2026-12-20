@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { hash, source, tools, withProject } from '../antt/tools.mjs';
+import { jsonl } from '../jsonl.mjs';
 import { identify } from './coverage.mjs';
 import { decode } from './decode.mjs';
 
@@ -21,18 +22,7 @@ function program(tokenCheck, keyGate) {
   return body + extension;
 }
 
-function canonical(_, value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort()
-      .map((k) => [k, value[k]]),
-  );
-}
-
-export function jsonl(rows) {
-  return rows.map((row) => JSON.stringify(row, canonical) + '\n').join('');
-}
+export { jsonl };
 
 export function generateCorpus(
   extra,
