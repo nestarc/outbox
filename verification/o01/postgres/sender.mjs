@@ -23,7 +23,7 @@ function admin(tx) {
 const receiptFields = `id, tenant_id AS "tenantId", event_id AS "eventId",
   approved_token AS "approvedToken", failure_token AS "failureToken"`;
 
-export async function createSender({ observer, worker, ...operators }) {
+export async function createSender({ observer, worker, ...operators }, driver) {
   const scripts = await Promise.all(
     ['create-outbox-table', 'enable-failure-tokens'].map((name) =>
       readFile(
@@ -59,9 +59,15 @@ export async function createSender({ observer, worker, ...operators }) {
     keyAvailable = available;
     reads = {};
     tokens.clear();
-    const results = await observer.query(`
+    const setup = `
       TRUNCATE outbox_events, deliveries, authority, reviews, receipts;
-      INSERT INTO authority VALUES (1, true);
+      INSERT INTO authority VALUES (1, true);`;
+    if (driver) {
+      await observer.query(setup);
+      eventId = await driver.seed();
+      return;
+    }
+    const results = await observer.query(`${setup}
       INSERT INTO outbox_events (tenant_id, event_type, payload, max_retries)
         VALUES ('T', 'ship', '{"actionId":"order-1","fingerprint":"h1"}', 2) RETURNING id`);
     eventId = results.at(-1).rows[0].id;
@@ -80,8 +86,9 @@ export async function createSender({ observer, worker, ...operators }) {
     return data;
   }
 
-  // Drive the worker's claims and reports explicitly, without a timer.
+  // O01-2 drives the worker in SQL. O01-4 supplies a package-backed driver.
   async function dispatch(name) {
+    if (driver) return driver.dispatch(name, eventId);
     const { rows } = await worker.query(
       `
       WITH claimed AS (
@@ -97,7 +104,7 @@ export async function createSender({ observer, worker, ...operators }) {
     return rows[0];
   }
 
-  async function report(name, outcome) {
+  async function reportInSql(name, outcome) {
     const success = ['committed', 'recovered'].includes(outcome);
     const {
       rows: [row],
@@ -116,6 +123,13 @@ export async function createSender({ observer, worker, ...operators }) {
       RETURNING status, failure_token`,
       [name, outcome, success, eventId],
     );
+    return row;
+  }
+
+  async function report(name, outcome) {
+    const row = driver
+      ? await driver.report(name, outcome, eventId)
+      : await reportInSql(name, outcome);
     assert.ok(row, 'Unmatched claim');
     if (row.status === 'FAILED') {
       assert.ok(row.failure_token && !tokens.has(row.failure_token));

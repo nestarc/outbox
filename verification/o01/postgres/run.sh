@@ -3,6 +3,15 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 
+if [ "$#" -eq 0 ]; then
+  suite=verification/o01/postgres/replay.test.mjs
+elif [ "$#" -eq 1 ] && [ "$1" = "--paths" ]; then
+  suite=verification/o01/paths/postgres.test.mjs
+else
+  echo 'Usage: sh verification/o01/postgres/run.sh [--paths]' >&2
+  exit 2
+fi
+
 sender=
 receiver=
 cleanup() {
@@ -40,4 +49,4 @@ sender_address=$(docker port "$sender" 5432/tcp)
 receiver_address=$(docker port "$receiver" 5432/tcp)
 export O01_SENDER_PORT="${sender_address#127.0.0.1:}"
 export O01_RECEIVER_PORT="${receiver_address#127.0.0.1:}"
-node --test verification/o01/postgres/replay.test.mjs
+node --test "$suite"
