@@ -1,0 +1,13 @@
+-- Enumerate in binary order, false before true, most significant
+-- argument first. The leaves actually execute the lowered body.
+abbrev enumerate : M.Body → ℕ → ℕ → Env → Seq ℕ → Seq ℕ
+enumerate b zero i m tail = code (execBody b m) ∷ tail
+enumerate b (suc n) i m tail =
+    enumerate b n (suc i) (setCell m i (flag false))
+      (enumerate b n (suc i) (setCell m i (flag true)) tail)
+
+abbrev tables : Seq ℕ
+tables =
+    enumerate body_authorize 6 0 (λ _. vacant)
+      (enumerate body_sender_step 12 0 (λ _. vacant)
+        (enumerate body_receiver_step 4 0 (λ _. vacant) []))

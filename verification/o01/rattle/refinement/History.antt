@@ -1,0 +1,122 @@
+-- The protected ABI. No command can create a queue without a successful
+-- sender prepare. A consumed review only permits inspection after access.
+tenant_denied : (e a r g v : Bool) → Id ℕ (rt_authorize false e a r g v) 5
+tenant_denied e a r g v = refl
+
+event_denied : (a r g v : Bool) → Id ℕ (rt_authorize true false a r g v) 5
+event_denied a r g v = refl
+
+access_denied : (r g v : Bool) → Id ℕ (rt_authorize true true false r g v) 5
+access_denied r g v = refl
+
+grant_changed : (v : Bool) → Id ℕ (rt_authorize true true true false false v) 5
+grant_changed v = refl
+
+revoked_denied : Id ℕ (rt_authorize true true true false true true) 5
+revoked_denied = refl
+
+read_only : (g v : Bool) → Id ℕ (rt_authorize true true true true g v) 6
+read_only g v = refl
+
+missing_stale : (x h b k : Bool)
+    → Id ℕ (rt_sender_step false false false false false false false true x h b k) 7
+missing_stale x h b k = refl
+
+stale_rejected : (g t : N) (v : View)
+    → No (same t g)
+    → Id (Row × Reply) (sendMir (failed g) (request t v)) (failed g, stale)
+stale_rejected g t v h =
+    tr (Row × Reply) (sendMir (failed g) (request t v)) (λ y. Id (Row × Reply) y (failed g, stale))
+      (sender (failed g) (request t v)) (sender_refines (failed g) (request t v))
+      (p01_stale g t v h)
+
+unknown_hold : (g : N) (b : Book)
+    → Id
+        (State × Reply)
+        (mirStep (failed g, b) (send (request g (missing off))))
+        ((failed g, b), manual)
+unknown_hold g b =
+    let x : State = (failed g, b) in
+    let e = send (request g (missing off)) in
+    tr (State × Reply) (mirStep x e) (λ y. Id (State × Reply) y (x, manual)) (step x e)
+      (step_refines x e) (p06_manual g b)
+
+-- The induction relates the next *state and reply*, starting from any
+-- state. In particular the initial row is pending with no issued tokens.
+abbrev mirInitial : State
+mirInitial = (pending z, empty)
+
+initial_refines : Id State mirInitial initial
+initial_refines = refl
+
+abbrev mirRun : State → Seq Event → State
+mirRun x [] = x
+mirRun x (e ∷ es) = mirRun (mirStep x e).0 es
+
+abbrev mirReplies : State → Seq Event → Seq Reply
+mirReplies x [] = []
+mirReplies x (e ∷ es) = (mirStep x e).1 ∷ mirReplies (mirStep x e).0 es
+
+history_refines : (x : State) (es : Seq Event) → Id State (mirRun x es) (run x es)
+history_refines x [] = refl
+history_refines x (e ∷ es) =
+    tr (State × Reply) (mirStep x e) (λ y. Id State (mirRun y.0 es) (run x (e ∷ es))) (step x e)
+      (step_refines x e) (history_refines (step x e).0 es)
+
+replies_refine : (x : State) (es : Seq Event) → Id (Seq Reply) (mirReplies x es) (replies x es)
+replies_refine x [] = refl
+replies_refine x (e ∷ es) =
+    let y = step x e in
+    tr (State × Reply) (mirStep x e)
+      (λ u. Id (Seq Reply) (u.1 ∷ mirReplies u.0 es) (replies x (e ∷ es))) y (step_refines x e)
+      (tr (Seq Reply) (mirReplies y.0 es) (λ rs. Id (Seq Reply) (y.1 ∷ rs) (replies x (e ∷ es)))
+        (replies y.0 es) (replies_refine y.0 es) refl)
+
+-- Transport the existing P02/P03 suffix properties to MIR executions.
+abbrev MirNewer : N → State → Seq Event → Type 0
+MirNewer n x [] = Unit {0}
+MirNewer n x (e ∷ es) = Later n (mirStep x e).1 × MirNewer n (mirStep x e).0 es
+
+lift_newer : (n : N) (x : State) (es : Seq Event) → Newer n x es → MirNewer n x es
+lift_newer n x [] h = tt
+lift_newer n x (e ∷ es) h =
+    tr (State × Reply) (mirStep x e) (λ y. Later n y.1 × MirNewer n y.0 es) (step x e)
+      (step_refines x e) (h.0, lift_newer n (step x e).0 es h.1)
+
+abbrev QueueOnce : (State × Reply) → Seq Event → Type 0
+QueueOnce y es = Queues y.1 → MirNewer (actual y.1) y.0 es
+
+mir_p02_once : (pre : Seq Event) (e : Event) (es : Seq Event)
+    → QueueOnce (mirStep (mirRun mirInitial pre) e) es
+mir_p02_once pre e es =
+    let x = run initial pre in
+    let y = step x e in
+    tr State (mirRun mirInitial pre) (λ q. QueueOnce (mirStep q e) es) x
+      (history_refines initial pre)
+      (tr (State × Reply) (mirStep x e) (λ u. QueueOnce u es) y (step_refines x e)
+        λ w. lift_newer (actual y.1) y.0 es (p02_once pre e es w))
+
+abbrev MirQuiet : State → Seq Event → Type 0
+MirQuiet x [] = Unit {0}
+MirQuiet x (e ∷ es) = (¬ Writes (mirStep x e).1) × MirQuiet (mirStep x e).0 es
+
+lift_quiet : (x : State) (es : Seq Event) → Quiet x es → MirQuiet x es
+lift_quiet x [] h = tt
+lift_quiet x (e ∷ es) h =
+    tr (State × Reply) (mirStep x e) (λ y. (¬ Writes y.1) × MirQuiet y.0 es) (step x e)
+      (step_refines x e) (h.0, lift_quiet (step x e).0 es h.1)
+
+mir_p03_once :
+    (x : State) (e : Event) (es : Seq Event) → Writes (mirStep x e).1 → MirQuiet (mirStep x e).0 es
+mir_p03_once x e es =
+    tr (State × Reply) (mirStep x e) (λ y. Writes y.1 → MirQuiet y.0 es) (step x e)
+      (step_refines x e) λ w. lift_quiet (step x e).0 es (p03_once x e es w)
+
+fresh_progress :
+    Id
+      (Seq Reply)
+      (mirReplies mirInitial [ send fail, ask, send finish, cancel, send fail, send replay,
+        send (request two (missing on)), send finish, deliver one two ])
+      [ issued one, applied, queued one, rolledBack, issued two, replayed, applied, queued two,
+        wrote two ]
+fresh_progress = refl

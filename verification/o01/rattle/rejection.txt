@@ -1,0 +1,6 @@
+src/Lib.antt:639:78: TypeMismatch: in `sender_contract`: as printed, the two indices differ only where one has `rt_sender_step` (the constructor's), at the start, and the other has `sender_delta` (the expected type's)
+  computed as far as they go, the two indices differ, and at least one is too long to quote (over 4096 bytes)
+  this `Prim.refl` lands at index `rt_sender_step false false false false false false false false true h b k`
+  (position 1) but the expected type `Id ℕ (rt_sender_step false false false false false false false false true h b k) (sender_delta false false false false false false false false true h b k)`
+  has `sender_delta false false false false false false false false true h b k` there
+src/Lib.antt: 115 declaration(s) admitted, 1 rejected, 0 with holes; native code enabled (nat, char, string: "native-extensions" in the project file): it answered in the checks of 116 of the kernel item(s) this session admitted; each task was allowed 1500000000 steps (--step-limit; the default is 50000000)

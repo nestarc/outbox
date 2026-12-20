@@ -1,0 +1,35 @@
+-- Split only on the inputs read by a branch. All unused flags are
+-- universally quantified, including ill-timed and unauthorized requests.
+sender_contract : (l c a f d r p m x h b k : Bool)
+    → Id ℕ (rt_sender_step l c a f d r p m x h b k) (sender_delta l c a f d r p m x h b k)
+sender_contract true true a f d r p m x h b k = refl
+sender_contract true false true f d r p m x h b k = refl
+sender_contract true false false f d r p m x h b k = refl
+sender_contract false true a f d r p m x h b k = refl
+sender_contract false false true f d r p m x h b k = refl
+sender_contract false false false true d r p m x h b k = refl
+sender_contract false false false false true r p m x h b k = refl
+sender_contract false false false false false true p m x h b k = refl
+sender_contract false false false false false false true m x h b k = refl
+sender_contract false false false false false false false true x h b k = refl
+sender_contract false false false false false false false false true h b k = refl
+sender_contract false false false false false false false false false true true k = refl
+sender_contract false false false false false false false false false true false k = refl
+sender_contract false false false false false false false false false false b true = refl
+sender_contract false false false false false false false false false false b false = refl
+
+authority_contract : (t e a r g v : Bool) → Id ℕ (rt_authorize t e a r g v) (permission t e a r g v)
+authority_contract false e a r g v = refl
+authority_contract true false a r g v = refl
+authority_contract true true false r g v = refl
+authority_contract true true true true g v = refl
+authority_contract true true true false false v = refl
+authority_contract true true true false true false = refl
+authority_contract true true true false true true = refl
+
+receiver_contract : (b h k e : Bool) → Id ℕ (rt_receiver_step b h k e) (receiver_delta b h k e)
+receiver_contract true h k e = refl
+receiver_contract false false k e = refl
+receiver_contract false true false e = refl
+receiver_contract false true true false = refl
+receiver_contract false true true true = refl

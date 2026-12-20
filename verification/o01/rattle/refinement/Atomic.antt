@@ -1,0 +1,63 @@
+-- One locked transaction owns its approval. The local record represents
+-- the database row, retry counter and this approval's optional receipt.
+-- Its visibility changes only at the host's atomic commit boundary.
+data Receipt : Type 0 where
+  unused : Receipt
+  consumed : N → N → Receipt
+
+abbrev Local : Type 0
+Local = Row × N × Receipt
+
+abbrev persist : Row → Receipt → Reply → Receipt
+persist (held g t) old (queued u) = consumed t u
+persist q old r = old
+
+abbrev localStep : Local → Action → Local × Reply
+localStep (q, n, a) e = let y = sendMir q e in ((y.0, n, persist q a y.1), y.1)
+
+abbrev visible : Row → Row
+visible (held g t) = failed g
+visible q = q
+
+stage_hidden : (g n : N)
+    → let x = localStep (failed g, n, unused) (request g (missing on)) in
+      Id (Local × Reply) x ((held g g, n, unused), applied) × Id Row (visible x.0.0) (failed g)
+stage_hidden g n =
+    tr Bit (same g g)
+      (λ k.
+        let y = applySend (failed g) g z (askMir false false k (missing on)) in
+        Id (Local × Reply) ((y.0, n, unused), y.1) ((held g g, n, unused), applied)
+        × Id Row (visible y.0) (failed g))
+      on (same_self g) (refl, refl)
+
+commit_atomic : (g t n : N)
+    → Id
+        (Local × Reply)
+        (localStep (held g t, n, unused) finish)
+        ((pending g, n, consumed t g), queued g)
+commit_atomic g t n = refl
+
+abort_atomic : (g t n : N)
+    → Id (Local × Reply) (localStep (held g t, n, unused) abort) ((failed g, n, unused), rolledBack)
+abort_atomic g t n = refl
+
+-- A lost response discards only the caller's reply. A fresh access
+-- check is required for a replay, even when there is a receipt.
+abbrev reread : Bool → Action
+reread access = cond (eqb (rt_authorize true true access true false true) 6) replay refused
+
+lost_replay : (g t n : N)
+    → let committed = (localStep (held g t, n, unused) finish).0 in
+      Id
+        (Local × Reply)
+        (localStep committed (reread true))
+        ((pending g, n, consumed t g), replayed)
+      × Id
+          (Local × Reply)
+          (localStep committed (reread false))
+          ((pending g, n, consumed t g), denied)
+lost_replay g t n = (refl, refl)
+
+receiver_rollback : (b : Book) (f a : N) (h k e : Bool)
+    → Id (Book × Reply) (applyReceive b f a (rt_receiver_step true h k e)) (b, rolledBack)
+receiver_rollback b f a h k e = refl
