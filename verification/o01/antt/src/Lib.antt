@@ -1,0 +1,490 @@
+-- One tenant/event and one durable business key. Naturals name distinct
+-- failure generations, fingerprints and results. No imports or axioms.
+infixr 5 ◌∷◌
+data Seq (A : Type 0) : Type 0 where
+  [] : Seq A
+  ◌∷◌ : A → Seq A → Seq A
+
+data N : Type 0 where
+  z : N
+  s : N → N
+
+data Bit : Type 0 where
+  on off : Bit
+
+abbrev same : N → N → Bit
+same z z = on
+same z (s y) = off
+same (s x) z = off
+same (s x) (s y) = same x y
+
+abbrev Yes : Bit → Type 0
+Yes on = Unit {0}
+Yes off = ⊥
+
+abbrev No : Bit → Type 0
+No off = Unit {0}
+No on = ⊥
+
+-- pending retains the last issuance for freshness, not a live token.
+-- held records both the locked generation and the approved generation.
+data Row : Type 0 where
+  pending failed : N → Row
+  held : N → N → Row
+
+data Book : Type 0 where
+  empty : Book
+  saved : N → N → Book
+
+-- A missing observation is compatible with either book. The bit says
+-- whether repeat delivery is certified safe. All rollbacks need proof.
+data View : Type 0 where
+  missing : Bit → View
+  allBack : View
+  seen : N → N → N → View
+
+data Action : Type 0 where
+  fail finish abort refused replay : Action
+  request : N → View → Action
+
+data Event : Type 0 where
+  send : Action → Event
+  deliver : N → N → Event
+  cancel : Event
+
+data Reply : Type 0 where
+  issued queued wrote recovered : N → Reply
+  stale denied replayed applied rolledBack waiting idle manual conflict : Reply
+
+abbrev inspect : N → Bit → Reply
+inspect a on = recovered a
+inspect a off = conflict
+
+abbrev tokenCheck : Bit
+tokenCheck = on
+
+abbrev tokenGate : Bit → N → N → Bit
+tokenGate on t g = same t g
+tokenGate off t g = on
+
+abbrev decide : N → N → View → Bit → Row × Reply
+decide g t v off = (failed g, stale)
+decide g t (missing off) on = (failed g, manual)
+decide g t (seen f a u) on = (failed g, inspect a (same f u))
+decide g t v on = (held g t, applied)
+
+-- request is an authorized, unconsumed review. A refused request and
+-- an authorized read of a consumed receipt are separate inputs.
+abbrev sender : Row → Action → Row × Reply
+sender (held g t) finish = (pending g, queued g)
+sender (held g t) abort = (failed g, rolledBack)
+sender (held g t) a = (held g t, waiting)
+sender r refused = (r, denied)
+sender r replay = (r, replayed)
+sender (pending g) fail = (failed (s g), issued (s g))
+sender (failed g) fail = (failed (s g), issued (s g))
+sender (failed g) (request t v) = decide g t v (tokenGate tokenCheck t g)
+sender (pending g) (request t v) = (pending g, stale)
+sender r a = (r, idle)
+
+-- Serialized receiver commit point, after any wait. The first result
+-- remains visible even in the control that appends a second effect.
+abbrev keyGate : Bit
+keyGate = on
+
+abbrev duplicate : Bit → N → Bit → N → Reply
+duplicate on r k a = inspect r k
+duplicate off r k a = wrote a
+
+abbrev put : Book → N → N → Book × Reply
+put empty f r = (saved f r, wrote r)
+put (saved f r) u b = (saved f r, duplicate keyGate r (same f u) b)
+
+abbrev State : Type 0
+State = Row × Book
+
+abbrev initial : State
+initial = (pending z, empty)
+
+abbrev step : State → Event → State × Reply
+step (q, b) (send a) = (((sender q a).0, b), (sender q a).1)
+step (q, b) (deliver f r) = ((q, (put b f r).0), (put b f r).1)
+step x cancel = (x, rolledBack)
+
+abbrev run : State → Seq Event → State
+run x [] = x
+run x (e ∷ es) = run (step x e).0 es
+
+abbrev replies : State → Seq Event → Seq Reply
+replies x [] = []
+replies x (e ∷ es) = (step x e).1 ∷ replies (step x e).0 es
+
+-- O01-2 projections. The approval and read are inputs to the later
+-- request. In afterRead the missing observation predates A's commit.
+abbrev one : N
+one = s z
+
+abbrev two : N
+two = s one
+
+abbrev ask : Event
+ask = send (request one (missing on))
+
+abbrev stalePath : Seq Event
+stalePath = [ send fail, ask, send finish, send fail, ask, send finish ]
+
+abbrev afterRead : Seq Event
+afterRead = [ send fail, deliver one one, ask, send finish, deliver one two ]
+
+abbrev afterQueue : Seq Event
+afterQueue = [ send fail, ask, send finish, deliver one one, deliver one two ]
+
+-- Waiting has no commit. Both paths have the same serialization order.
+abbrev duringSend : Seq Event
+duringSend = afterQueue
+
+-- Proofs
+same_self : (x : N) → Id Bit (same x x) on
+same_self z = refl
+same_self (s x) = same_self x
+
+gate_self : (k : Bit) (g : N) → Id Bit (tokenGate k g g) on
+gate_self on g = same_self g
+gate_self off g = refl
+
+sound : (t g : N) → Yes (same t g) → Id N t g
+sound z z h = refl
+sound z (s g) h = absurd h
+sound (s t) z h = absurd h
+sound (s t) (s g) h = tr N t (λ x. Id N (s x) (s g)) g (sound t g h) refl
+
+-- P01. A mismatching approval cannot even prepare the locked update.
+reject : (g t : N) (v : View) (k : Bit) → No k → Id (Row × Reply) (decide g t v k) (failed g, stale)
+reject g t v off h = refl
+reject g t v on h = absurd h
+
+p01_stale : (g t : N) (v : View)
+    → No (same t g)
+    → Id (Row × Reply) (sender (failed g) (request t v)) (failed g, stale)
+p01_stale g t v h = reject g t v (same t g) h
+
+abbrev Valid : Row → Type 0
+Valid (held g t) = Id N t g
+Valid r = Unit {0}
+
+valid_decision : (g t : N) (v : View) (k : Bit) → (Yes k → Id N t g) → Valid (decide g t v k).0
+valid_decision g t v off h = tt
+valid_decision g t (missing off) on h = tt
+valid_decision g t (seen f a u) on h = tt
+valid_decision g t v on h = h tt
+
+valid_sender : (q : Row) (a : Action) → Valid q → Valid (sender q a).0
+valid_sender (held g t) finish h = tt
+valid_sender (held g t) abort h = tt
+valid_sender (held g t) a h = h
+valid_sender q refused h = h
+valid_sender q replay h = h
+valid_sender (pending g) fail h = tt
+valid_sender (failed g) fail h = tt
+valid_sender (failed g) (request t v) h = valid_decision g t v (same t g) (sound t g)
+valid_sender (pending g) (request t v) h = tt
+valid_sender q a h = h
+
+valid_step : (x : State) (e : Event) → Valid x.0 → Valid (step x e).0.0
+valid_step (q, b) (send a) h = valid_sender q a h
+valid_step (q, b) (deliver f r) h = h
+valid_step x cancel h = h
+
+valid_run : (x : State) (es : Seq Event) → Valid x.0 → Valid (run x es).0
+valid_run x [] h = h
+valid_run x (e ∷ es) h = valid_run (step x e).0 es (valid_step x e h)
+
+p01_locked : (es : Seq Event) → Valid (run initial es).0
+p01_locked es = valid_run initial es tt
+
+abbrev Queues : Reply → Type 0
+Queues (queued g) = Unit {0}
+Queues r = ⊥
+
+abbrev actual : Reply → N
+actual (queued g) = g
+actual r = z
+
+abbrev Origin : Row → Row → Reply → Type 0
+Origin q u r = (Valid q → Id Row q (held (actual r) (actual r))) × Id Row u (pending (actual r))
+
+inspect_quiet : (r : N) (k : Bit) → ¬ Queues (inspect r k)
+inspect_quiet r on h = h
+inspect_quiet r off h = h
+
+duplicate_quiet : (d : Bit) (r : N) (k : Bit) (a : N) → ¬ Queues (duplicate d r k a)
+duplicate_quiet on r k a = inspect_quiet r k
+duplicate_quiet off r k a = λ h. h
+
+decision_quiet : (g t : N) (v : View) (k : Bit) → ¬ Queues (decide g t v k).1
+decision_quiet g t v off h = h
+decision_quiet g t (missing off) on h = h
+decision_quiet g t (seen f a u) on h = inspect_quiet a (same f u) h
+decision_quiet g t v on h = h
+
+sender_origin :
+    (q : Row) (a : Action) → Queues (sender q a).1 → Origin q (sender q a).0 (sender q a).1
+sender_origin (held g t) finish w = (λ h. tr N t (λ u. Id Row (held g u) (held g g)) g h refl, refl)
+sender_origin (held g t) abort w = absurd w
+sender_origin (held g t) a w = absurd w
+sender_origin q refused w = absurd w
+sender_origin q replay w = absurd w
+sender_origin (pending g) fail w = absurd w
+sender_origin (failed g) fail w = absurd w
+sender_origin (failed g) (request t v) w =
+    absurd (decision_quiet g t v (tokenGate tokenCheck t g) w)
+sender_origin (pending g) (request t v) w = absurd w
+sender_origin q a w = absurd w
+
+origin : (x : State) (e : Event) → Queues (step x e).1 → Origin x.0 (step x e).0.0 (step x e).1
+origin (q, b) (send a) w = sender_origin q a w
+origin (q, empty) (deliver f r) w = absurd w
+origin (q, saved f r) (deliver u a) w = absurd (duplicate_quiet keyGate r (same f u) a w)
+origin x cancel w = absurd w
+
+p01_commit : (prefix : Seq Event) (e : Event)
+    → let x = run initial prefix in
+      let y = step x e in Queues y.1 → Id Row x.0 (held (actual y.1) (actual y.1))
+p01_commit prefix e w = (origin (run initial prefix) e w).0 (p01_locked prefix)
+
+-- P02. Compare every later requeue's actual generation with the first.
+abbrev Before : N → N → Type 0
+Before x z = ⊥
+Before z (s y) = Unit {0}
+Before (s x) (s y) = Before x y
+
+advance : (x y : N) → Before x y → Before x (s y)
+advance x z h = absurd h
+advance z (s y) h = tt
+advance (s x) (s y) h = advance x y h
+
+successor : (x : N) → Before x (s x)
+successor z = tt
+successor (s x) = successor x
+
+abbrev Old : N → Row → Type 0
+Old n (pending g) = Before n (s g)
+Old n (failed g) = Before n g
+Old n (held g t) = Before n g
+
+abbrev Later : N → Reply → Type 0
+Later n (queued g) = Before n g
+Later n r = Unit {0}
+
+abbrev Fence : N → Row × Reply → Type 0
+Fence n y = (Later n y.1) × Old n y.0
+
+inspect_later : (n r : N) (k : Bit) → Later n (inspect r k)
+inspect_later n r on = tt
+inspect_later n r off = tt
+
+duplicate_later : (n : N) (d : Bit) (r : N) (k : Bit) (a : N) → Later n (duplicate d r k a)
+duplicate_later n on r k a = inspect_later n r k
+duplicate_later n off r k a = tt
+
+decision_fence : (n g t : N) (v : View) (k : Bit) → Before n g → Fence n (decide g t v k)
+decision_fence n g t v off h = (tt, h)
+decision_fence n g t (missing off) on h = (tt, h)
+decision_fence n g t (seen f r u) on h = (inspect_later n r (same f u), h)
+decision_fence n g t v on h = (tt, h)
+
+sender_fence : (n : N) (q : Row) (a : Action) → Old n q → Fence n (sender q a)
+sender_fence n (held g t) finish h = (h, advance n g h)
+sender_fence n (held g t) abort h = (tt, h)
+sender_fence n (held g t) a h = (tt, h)
+sender_fence n q refused h = (tt, h)
+sender_fence n q replay h = (tt, h)
+sender_fence n (pending g) fail h = (tt, h)
+sender_fence n (failed g) fail h = (tt, advance n g h)
+sender_fence n (failed g) (request t v) h = decision_fence n g t v (tokenGate tokenCheck t g) h
+sender_fence n (pending g) (request t v) h = (tt, h)
+sender_fence n q a h = (tt, h)
+
+step_fence :
+    (n : N) (x : State) (e : Event) → Old n x.0 → (Later n (step x e).1) × Old n (step x e).0.0
+step_fence n (q, b) (send a) h = sender_fence n q a h
+step_fence n (q, empty) (deliver f r) h = (tt, h)
+step_fence n (q, saved f r) (deliver u a) h = (duplicate_later n keyGate r (same f u) a, h)
+step_fence n x cancel h = (tt, h)
+
+abbrev Newer : N → State → Seq Event → Type 0
+Newer n x [] = Unit {0}
+Newer n x (e ∷ es) = (Later n (step x e).1) × Newer n (step x e).0 es
+
+newer_suffix : (n : N) (x : State) (es : Seq Event) → Old n x.0 → Newer n x es
+newer_suffix n x [] h = tt
+newer_suffix n x (e ∷ es) h =
+    ((step_fence n x e h).0, newer_suffix n (step x e).0 es (step_fence n x e h).1)
+
+p02_once : (prefix : Seq Event) (e : Event) (suffix : Seq Event)
+    → let y = step (run initial prefix) e in Queues y.1 → Newer (actual y.1) y.0 suffix
+p02_once prefix e suffix w =
+    let y = step (run initial prefix) e in
+    let g = actual y.1 in
+    newer_suffix g y.0 suffix
+      (tr Row y.0.0 (Old g) (pending g) (origin (run initial prefix) e w).1 (successor g))
+
+-- P03. Count writes, not just the number of retained bindings.
+abbrev Writes : Reply → Type 0
+Writes (wrote r) = Unit {0}
+Writes u = ⊥
+
+no_inspect_write : (r : N) (k : Bit) → ¬ Writes (inspect r k)
+no_inspect_write r on w = w
+no_inspect_write r off w = w
+
+no_decision_write : (g t : N) (v : View) (k : Bit) → ¬ Writes (decide g t v k).1
+no_decision_write g t v off w = w
+no_decision_write g t (missing off) on w = w
+no_decision_write g t (seen f r u) on w = no_inspect_write r (same f u) w
+no_decision_write g t v on w = w
+
+no_sender_write : (q : Row) (a : Action) → ¬ Writes (sender q a).1
+no_sender_write (held g t) finish w = w
+no_sender_write (held g t) abort w = w
+no_sender_write (held g t) a w = w
+no_sender_write q refused w = w
+no_sender_write q replay w = w
+no_sender_write (pending g) fail w = w
+no_sender_write (failed g) fail w = w
+no_sender_write (failed g) (request t v) w = no_decision_write g t v (tokenGate tokenCheck t g) w
+no_sender_write (pending g) (request t v) w = w
+no_sender_write q a w = w
+
+abbrev Quiet : State → Seq Event → Type 0
+Quiet x [] = Unit {0}
+Quiet x (e ∷ es) = (¬ Writes (step x e).1) × Quiet (step x e).0 es
+
+p03_saved : (q : Row) (f r : N) (es : Seq Event)
+    → Quiet (q, saved f r) es × Id Book (run (q, saved f r) es).1 (saved f r)
+p03_saved q f r [] = (tt, refl)
+p03_saved q f r (send a ∷ es) =
+    let h = p03_saved (sender q a).0 f r es in ((no_sender_write q a, h.0), h.1)
+p03_saved q f r (cancel ∷ es) = let h = p03_saved q f r es in ((λ w. w, h.0), h.1)
+p03_saved q f r (deliver u b ∷ es) =
+    let h = p03_saved q f r es in ((no_inspect_write r (same f u), h.0), h.1)
+
+p03_once : (x : State) (e : Event) (es : Seq Event) → Writes (step x e).1 → Quiet (step x e).0 es
+p03_once (q, b) (send a) es w = absurd (no_sender_write q a w)
+p03_once x cancel es w = absurd w
+p03_once (q, empty) (deliver f r) es w = (p03_saved q f r es).0
+p03_once (q, saved f r) (deliver u b) es w = absurd (no_inspect_write r (same f u) w)
+
+-- P04 and P05. An arbitrary suffix may include failures, requeues,
+-- receiver rollbacks and deliveries with other fingerprints or results.
+read_saved : (x : State) (f r u a : N)
+    → Id Book x.1 (saved f r)
+    → Id (State × Reply) (step x (deliver u a)) ((x.0, saved f r), inspect r (same f u))
+read_saved (q, b) f r u a h =
+    tr Book b
+      (λ c. Id (State × Reply) (step (q, c) (deliver u a)) ((q, saved f r), inspect r (same f u)))
+      (saved f r) h refl
+
+p04_recover : (q : Row) (f r a : N) (es : Seq Event)
+    → let x = run (q, saved f r) es in
+      Id (State × Reply) (step x (deliver f a)) ((x.0, saved f r), recovered r)
+p04_recover q f r a es =
+    let x = run (q, saved f r) es in
+    tr Bit on (λ k. Id (State × Reply) (step x (deliver f a)) ((x.0, saved f r), inspect r k))
+      (same f f) (tr Bit (same f f) (λ k. Id Bit on k) on (same_self f) refl)
+      (read_saved x f r f a (p03_saved q f r es).1)
+
+mismatch : (k : Bit) → No k → Id Bit off k
+mismatch on h = absurd h
+mismatch off h = refl
+
+p05_conflict : (q : Row) (f r u a : N) (es : Seq Event)
+    → No (same f u)
+    → let x = run (q, saved f r) es in
+      Id (State × Reply) (step x (deliver u a)) ((x.0, saved f r), conflict)
+p05_conflict q f r u a es h =
+    let x = run (q, saved f r) es in
+    tr Bit off (λ k. Id (State × Reply) (step x (deliver u a)) ((x.0, saved f r), inspect r k))
+      (same f u) (mismatch (same f u) h) (read_saved x f r u a (p03_saved q f r es).1)
+
+-- A positive read supplies the observed fingerprint, first result and
+-- requested fingerprint. The sender does not requeue in either case.
+confirmed_read : (g f r u : N) (b : Book)
+    → Id
+        (State × Reply)
+        (step (failed g, b) (send (request g (seen f r u))))
+        ((failed g, b), inspect r (same f u))
+confirmed_read g f r u b =
+    tr Bit (tokenGate tokenCheck g g)
+      (λ k.
+        let y = decide g g (seen f r u) k in
+        Id (State × Reply) ((y.0, b), y.1) ((failed g, b), inspect r (same f u)))
+      on (gate_self tokenCheck g) refl
+
+-- P06. This judgement depends on the caller's observation, never the
+-- actual receiver book. A stale observation cannot rule out a late write.
+p06_manual : (g : N) (b : Book)
+    → Id
+        (State × Reply)
+        (step (failed g, b) (send (request g (missing off))))
+        ((failed g, b), manual)
+p06_manual g b =
+    tr Bit (tokenGate tokenCheck g g)
+      (λ k.
+        let y = decide g g (missing off) k in
+        Id (State × Reply) ((y.0, b), y.1) ((failed g, b), manual))
+      on (gate_self tokenCheck g) refl
+
+-- P07. Both sufficient grounds for retry actually reach a requeue.
+abbrev Progress : N → View → Book → Type 0
+Progress g v b =
+    let x = step (failed g, b) (send (request g v)) in
+    (Id (State × Reply) x ((held g g, b), applied))
+    × Id (State × Reply) (step x.0 (send finish)) ((pending g, b), queued g)
+
+progress : (g : N) (v : View) (b : Book)
+    → Id (Row × Reply) (decide g g v on) (held g g, applied)
+    → Progress g v b
+progress g v b h =
+    tr (Row × Reply) (decide g g v (tokenGate tokenCheck g g))
+      (λ y.
+        (Id (State × Reply) ((y.0, b), y.1) ((held g g, b), applied))
+        × Id (State × Reply) (step (y.0, b) (send finish)) ((pending g, b), queued g))
+      (held g g, applied)
+      (tr Bit (tokenGate tokenCheck g g)
+        (λ k. Id (Row × Reply) (decide g g v k) (held g g, applied)) on (gate_self tokenCheck g) h)
+      (refl, refl)
+
+p07_protected : (g : N) (b : Book) → Progress g (missing on) b
+p07_protected g b = progress g (missing on) b refl
+
+p07_rollback : (g : N) → Progress g allBack empty
+p07_rollback g = progress g allBack empty refl
+
+p07_first : (q : Row) (f r : N)
+    → Id (State × Reply) (step (q, empty) (deliver f r)) ((q, saved f r), wrote r)
+p07_first q f r = refl
+
+p07_fresh_f2 :
+    Id
+      (Seq Reply)
+      (replies initial [ send fail, ask, send finish, cancel, send fail, send replay,
+        send (request two (missing on)), send finish, deliver one two ])
+      [ issued one, applied, queued one, rolledBack, issued two, replayed, applied, queued two,
+        wrote two ]
+p07_fresh_f2 = refl
+
+-- The sender lock does not stop an earlier receiver commit.
+late_while_locked :
+    Id
+      (Seq Reply)
+      (replies initial [ send fail, ask, deliver one one, send finish, deliver one two ])
+      [ issued one, applied, wrote one, queued one, recovered one ]
+late_while_locked = refl
+
+sender_race :
+    Id
+      (Seq Reply)
+      (replies initial [ send fail, ask, ask, send abort, ask, send finish, ask ])
+      [ issued one, applied, waiting, rolledBack, applied, queued one, stale ]
+sender_race = refl
