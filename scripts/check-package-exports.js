@@ -7,7 +7,7 @@ const path = require('node:path');
 const { packArtifact, verifyArtifact } = require('./release-artifact');
 
 const FIXTURE_DIRECTORY = path.join(
-  'test',
+  'tests',
   'package-exports-consumer',
   'fixture',
 );

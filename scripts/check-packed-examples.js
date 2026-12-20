@@ -191,7 +191,7 @@ function main() {
     const artifact = verifyArtifact(tgz, metadata);
     for (const withPg of [false, true]) {
       const consumer = path.join(temp, withPg ? 'with-pg' : 'without-pg');
-      fs.cpSync(path.join(root, 'test/packed-examples/fixture'), consumer, {
+      fs.cpSync(path.join(root, 'tests/packed-examples/fixture'), consumer, {
         recursive: true,
       });
       const exact = { ...dependencies, ...(withPg ? { pg: '8.20.0' } : {}) };

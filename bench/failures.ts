@@ -8,7 +8,7 @@ import {
   type OutboxHooks,
   type OutboxPublisher,
 } from '@nestarc/outbox';
-import { PrismaClient } from '../test/e2e/generated/client';
+import { PrismaClient } from '../tests/e2e/generated/client';
 import { assertBenchUrl } from './guard';
 import { round, waitFor, type Fixture } from './runtime';
 

@@ -1,0 +1,81 @@
+-- Evaluation of the scalar MIR fragment produced for src/lib.rt.
+-- A stack address never escapes or aliases another address in these
+-- functions. Represent its contents at the address's local index.
+from Prim.Native.Nat use suc, zero
+use RattleLanguage.Syntax as M
+from native.Bool use eqb
+from std.Bool use false, true
+
+data Cell : Type 0 where
+  vacant reserved : Cell
+  flag stored : Bool → Cell
+  byte : ℕ → Cell
+
+abbrev Env : Type 0
+Env = ℕ → Cell
+
+abbrev setCell : Env → ℕ → Cell → Env
+setCell m i v j = cond (eqb i j) v (m j)
+
+data Flow : Type 0 where
+  next : Env → Flow
+  jump : ℕ → Env → Flow
+  answer : ℕ → Flow
+  fault : Flow
+
+abbrev bindFlow : Flow → (Env → Flow) → Flow
+bindFlow (next m) k = k m
+bindFlow f k = f
+
+abbrev leave : Flow → Flow
+leave (jump zero m) = next m
+leave (jump (suc n) m) = jump n m
+leave f = f
+
+abbrev release : ℕ → Flow → Flow
+release i (next m) = next (setCell m i vacant)
+release i (jump n m) = jump n (setCell m i vacant)
+release i f = f
+
+abbrev putBool : Env → ℕ → Cell → Cell → Flow
+putBool m i reserved (flag b) = next (setCell m i (stored b))
+putBool m i a b = fault
+
+abbrev loadBool : Env → ℕ → Cell → Flow
+loadBool m i (stored b) = next (setCell m i (flag b))
+loadBool m i v = fault
+
+abbrev finishByte : Cell → Flow
+finishByte (byte n) = answer n
+finishByte v = fault
+
+abbrev copyByte : Env → ℕ → Cell → Flow
+copyByte m i (byte n) = next (setCell m i (byte n))
+copyByte m i other = fault
+
+abbrev branch : Cell → Flow → Flow → Flow
+branch (flag b) t f = cond b t f
+branch c t f = fault
+
+abbrev mutual
+  execBody : M.Body → Env → Flow
+  execBody M.skip m = next m
+  execBody (M.seq stmt tail) m = bindFlow (execStmt stmt m) (execBody tail)
+
+  execStmt : M.Statement → Env → Flow
+  execStmt (M.block b) m = leave (execBody b m)
+  execStmt (M.with_storage p M.bool b) m = release p (execBody b (setCell m p reserved))
+  execStmt (M.store (M.deref (M.copy i) M.bool) (M.copy j)) m = putBool m i (m i) (m j)
+  execStmt (M.assign i (M.load (M.deref (M.copy j) M.bool))) m = loadBool m i (m j)
+  execStmt (M.assign i (M.operand (M.constant (M.int M.u8) n))) m = next (setCell m i (byte n))
+  execStmt (M.assign i (M.operand (M.copy j))) m = copyByte m i (m j)
+  execStmt (M.cond (M.copy i) t f) m = branch (m i) (execBody t m) (execBody f m)
+  execStmt (M.exit n) m = jump n m
+  execStmt (M.return (M.copy i)) m = finishByte (m i)
+  execStmt other m = fault
+
+-- No contract or reply uses 256. Unsupported operations, missing values
+-- and a fall-through instead of a return all invalidate the equality.
+abbrev code : Flow → ℕ
+code (answer n) = n
+code f = 256

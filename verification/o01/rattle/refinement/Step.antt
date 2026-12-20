@@ -1,0 +1,162 @@
+-- Interpret the state deltas independently of the O01-3 transition.
+-- The equality projection is over arbitrary generations and fingerprints.
+abbrev bit : Bit → Bool
+bit on = true
+bit off = false
+
+abbrev changed : Bit → Bool
+changed on = false
+changed off = true
+
+abbrev issuedSoFar : Row → N
+issuedSoFar (pending g) = g
+issuedSoFar (failed g) = g
+issuedSoFar (held g t) = g
+
+abbrev binding : Book → N
+binding empty = z
+binding (saved f r) = r
+
+abbrev approval : Action → N
+approval (request t v) = t
+approval a = z
+
+abbrev knownResult : Action → N
+knownResult (request t (seen f r u)) = r
+knownResult a = z
+
+abbrev applySend : Row → N → N → ℕ → Row × Reply
+applySend q t r n =
+    let g = issuedSoFar q in
+    let stage : Row × Reply =
+      cond (eqb n 10) (held g t, applied) (cond (eqb n 11) (q, manual) (q, idle)) in
+    let lookup = cond (eqb n 8) (q, recovered r) (cond (eqb n 9) (q, conflict) stage) in
+    let review =
+      cond (eqb n 5) (q, denied)
+        (cond (eqb n 6) (q, replayed) (cond (eqb n 7) (q, stale) lookup)) in
+    let resolve =
+      cond (eqb n 3) (pending g, queued g) (cond (eqb n 4) (failed g, rolledBack) review) in
+    cond (eqb n 1) (failed (s g), issued (s g)) (cond (eqb n 2) (q, waiting) resolve)
+
+abbrev lockedRow : Row → Bool
+lockedRow (held g t) = true
+lockedRow q = false
+
+abbrev notFailed : Row → Bool
+notFailed (failed g) = false
+notFailed q = true
+
+abbrev observed : View → Bool
+observed (seen f r u) = true
+observed v = false
+
+abbrev matches : View → Bool
+matches (seen f r u) = bit (same f u)
+matches v = false
+
+abbrev safeRetry : View → Bool
+safeRetry (missing k) = bit k
+safeRetry allBack = true
+safeRetry v = false
+
+-- A request uses only the earlier read. There is no receiver state here.
+abbrev askMir : Bool → Bool → Bit → View → ℕ
+askMir l p equal v =
+    rt_sender_step l false false false false false p false (changed equal) (observed v) (matches v)
+      (safeRetry v)
+
+abbrev sendCode : Bool → Bool → N → Action → ℕ
+sendCode l p g finish = rt_sender_step l true false false false false p true false false false false
+sendCode l p g abort = rt_sender_step l false true false false false p true false false false false
+sendCode l p g fail = rt_sender_step l false false true false false p true false false false false
+sendCode l p g refused =
+    rt_sender_step l false false false true false p true false false false false
+sendCode l p g replay = rt_sender_step l false false false false true p true false false false false
+sendCode l p g (request t v) = askMir l p (same t g) v
+
+abbrev sendMir : Row → Action → Row × Reply
+sendMir q a =
+    applySend q (approval a) (knownResult a)
+      (sendCode (lockedRow q) (notFailed q) (issuedSoFar q) a)
+
+read_refines : (g t r : N) (k : Bit)
+    → Id
+        (Row × Reply)
+        (applySend
+          (failed g)
+          t r
+          (rt_sender_step false false false false false false false false false true (bit k) false))
+        (failed g, inspect r k)
+read_refines g t r on = refl
+read_refines g t r off = refl
+
+request_refines : (g t : N) (v : View) (k : Bit)
+    → Id
+        (Row × Reply)
+        (applySend (failed g) t (knownResult (request t v)) (askMir false false k v))
+        (decide g t v k)
+request_refines g t v off = refl
+request_refines g t (missing off) on = refl
+request_refines g t (missing on) on = refl
+request_refines g t allBack on = refl
+request_refines g t (seen f r u) on = read_refines g t r (same f u)
+
+sender_refines : (q : Row) (a : Action) → Id (Row × Reply) (sendMir q a) (sender q a)
+sender_refines (held g t) finish = refl
+sender_refines (held g t) abort = refl
+sender_refines (held g t) fail = refl
+sender_refines (held g t) refused = refl
+sender_refines (held g t) replay = refl
+sender_refines (held g t) (request u v) = refl
+sender_refines (pending g) finish = refl
+sender_refines (pending g) abort = refl
+sender_refines (pending g) fail = refl
+sender_refines (pending g) refused = refl
+sender_refines (pending g) replay = refl
+sender_refines (pending g) (request t v) = refl
+sender_refines (failed g) finish = refl
+sender_refines (failed g) abort = refl
+sender_refines (failed g) fail = refl
+sender_refines (failed g) refused = refl
+sender_refines (failed g) replay = refl
+sender_refines (failed g) (request t v) = request_refines g t v (same t g)
+
+abbrev applyReceive : Book → N → N → ℕ → Book × Reply
+applyReceive b f a n =
+    cond (eqb n 4) (b, rolledBack)
+      (cond (eqb n 8) (b, recovered (binding b))
+        (cond (eqb n 9) (b, conflict)
+          (cond (eqb n 12) (saved f a, wrote a) (cond (eqb n 13) (b, wrote a) (b, idle)))))
+
+abbrev receiveMir : Book → N → N → Book × Reply
+receiveMir empty f a = applyReceive empty f a (rt_receiver_step false false true false)
+receiveMir (saved f r) u a =
+    applyReceive (saved f r) u a (rt_receiver_step false true true (bit (same f u)))
+
+duplicate_refines : (f r u a : N) (k : Bit)
+    → Id
+        (Book × Reply)
+        (applyReceive (saved f r) u a (rt_receiver_step false true true (bit k)))
+        (saved f r, inspect r k)
+duplicate_refines f r u a on = refl
+duplicate_refines f r u a off = refl
+
+receiver_refines : (b : Book) (f a : N) → Id (Book × Reply) (receiveMir b f a) (put b f a)
+receiver_refines empty f a = refl
+receiver_refines (saved f r) u a = duplicate_refines f r u a (same f u)
+
+abbrev mirStep : State → Event → State × Reply
+mirStep (q, b) (send a) = let y = sendMir q a in ((y.0, b), y.1)
+mirStep (q, b) (deliver f r) = let y = receiveMir b f r in ((q, y.0), y.1)
+mirStep (q, b) cancel =
+    let y = applyReceive b z z (rt_receiver_step true false true false) in ((q, y.0), y.1)
+
+step_refines : (x : State) (e : Event) → Id (State × Reply) (mirStep x e) (step x e)
+step_refines (q, b) (send a) =
+    tr (Row × Reply) (sendMir q a) (λ y. Id (State × Reply) ((y.0, b), y.1) (step (q, b) (send a)))
+      (sender q a) (sender_refines q a) refl
+step_refines (q, b) (deliver f r) =
+    tr (Book × Reply) (receiveMir b f r)
+      (λ y. Id (State × Reply) ((q, y.0), y.1) (step (q, b) (deliver f r))) (put b f r)
+      (receiver_refines b f r) refl
+step_refines (q, b) cancel = refl

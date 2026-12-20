@@ -1,0 +1,22 @@
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond
+
+-- The public contracts use total functions, including malformed requests.
+abbrev pub permission : Bool → Bool → Bool → Bool → Bool → Bool → ℕ
+permission tenant event access consumed current revoked =
+    cond tenant
+      (cond event (cond access (cond consumed 6 (cond current (cond revoked 5 10) 5)) 5) 5) 5
+
+abbrev pub sender_delta :
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → ℕ
+sender_delta locked finish aborting failing denied replay pending missing_token token_changed found
+      same_content safe =
+    let request = cond found (cond same_content 8 9) (cond safe 10 11) in
+    let checked = cond pending 7 (cond missing_token 7 (cond token_changed 7 request)) in
+    let authorized = cond denied 5 (cond replay 6 checked) in
+    cond locked (cond finish 3 (cond aborting 4 2))
+      (cond finish 0 (cond aborting 0 (cond failing 1 authorized)))
+
+abbrev pub receiver_delta : Bool → Bool → Bool → Bool → ℕ
+receiver_delta rollback exists unique same_content =
+    cond rollback 4 (cond exists (cond unique (cond same_content 8 9) 13) 12)

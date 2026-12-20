@@ -1,0 +1,141 @@
+{
+  "kernel": "new",
+  "anttSHA256": "98a0af2212166c8a464f0673eb021131fff2f1a85bf2cf1a1cab35fc2bc59b6a",
+  "checkerSHA256": "70a442325dc371e5ac8a6283aae11755cbb767a423af7d6bbea8a87bd9938794",
+  "sourceSHA256": "e1a9bca51364b548973a24aaab705c8afb2bdbe6d0d91a78cf202046b6ef0391",
+  "pathsSHA256": "0c83f5b5a5abc3395017321bcec5d3cdc6e02ce9a028754c67c4d244071d0bb8",
+  "checks": [
+    {
+      "tokenCheck": false,
+      "keyGate": false,
+      "terms": [
+        "step",
+        "drive",
+        "execute",
+        "roundsBlind"
+      ],
+      "admitted": 112,
+      "rejected": 0,
+      "holes": 0,
+      "coreItems": 362,
+      "coreSHA256": "30ff4f4b849bad0c85d7ed43aca15aa216de9019594f7753f7139945565cc3ae"
+    },
+    {
+      "tokenCheck": true,
+      "keyGate": false,
+      "terms": [
+        "step",
+        "drive",
+        "execute",
+        "roundsBlind",
+        "roundsChecked"
+      ],
+      "admitted": 112,
+      "rejected": 0,
+      "holes": 0,
+      "coreItems": 362,
+      "coreSHA256": "5c3b69c3d16c3e0146da4a2128b2ffc73c5677513f414652667dc7dcc42c20b7"
+    },
+    {
+      "tokenCheck": true,
+      "keyGate": true,
+      "terms": [
+        "step",
+        "drive",
+        "execute",
+        "roundsChecked"
+      ],
+      "admitted": 112,
+      "rejected": 0,
+      "holes": 0,
+      "coreItems": 362,
+      "coreSHA256": "85bedbbd4e9a54d8fc077754c6961384bc4ed29a9515cfe85dfb28944a1e9c61"
+    }
+  ],
+  "runs": 176,
+  "steps": 6856,
+  "inputSHA256": "683a3118823a0f9e0bea35d2ddd9eaaa59ba78fa0b90d7a7eb76784f47dbe7db",
+  "expectedSHA256": "0c859b83c28d8772aa0ce4a70360583bc95bf24fd21d509e6d44e84c74994358",
+  "roundsSHA256": "7839c1682c395ad1b012ac421c82552108489bee5496b80857b4576a2f5a3d5d",
+  "calls": {
+    "emitted": 176,
+    "published": 744,
+    "reported": 744
+  },
+  "observedSHA256": "0c859b83c28d8772aa0ce4a70360583bc95bf24fd21d509e6d44e84c74994358",
+  "fullTraceSHA256": "9f16c6d1dcdc3e6b9c519478c27ab9c9f41bbd7b335ef2a598417a0c03a50e0e",
+  "policies": {
+    "A": {
+      "runs": 44,
+      "steps": 1714,
+      "staleQueue": 6,
+      "duplicate": 6,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 44,
+      "queues": 98,
+      "effects": 50,
+      "senderWaits": 112,
+      "receiverWaits": 0,
+      "issued": 98,
+      "applied": 174,
+      "replayed": 36,
+      "stale": 48
+    },
+    "B": {
+      "runs": 44,
+      "steps": 1714,
+      "staleQueue": 0,
+      "duplicate": 6,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 44,
+      "queues": 98,
+      "effects": 50,
+      "senderWaits": 112,
+      "receiverWaits": 0,
+      "issued": 98,
+      "applied": 174,
+      "replayed": 36,
+      "stale": 48
+    },
+    "C": {
+      "runs": 44,
+      "steps": 1714,
+      "staleQueue": 0,
+      "duplicate": 6,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 44,
+      "queues": 98,
+      "effects": 50,
+      "senderWaits": 112,
+      "receiverWaits": 0,
+      "issued": 98,
+      "applied": 174,
+      "replayed": 36,
+      "stale": 48
+    },
+    "D": {
+      "runs": 44,
+      "steps": 1714,
+      "staleQueue": 0,
+      "duplicate": 0,
+      "recovered": 3,
+      "conflict": 3,
+      "manual": 0,
+      "sent": 41,
+      "queues": 98,
+      "effects": 44,
+      "senderWaits": 112,
+      "receiverWaits": 72,
+      "issued": 101,
+      "applied": 174,
+      "replayed": 36,
+      "stale": 48
+    }
+  }
+}

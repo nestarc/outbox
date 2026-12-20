@@ -1,0 +1,8 @@
+// Inbox uses raw SQL and supplies its own migration.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

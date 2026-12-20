@@ -1,0 +1,201 @@
+{
+  "method": "Rattle reference MIR with a scalar AnTT interpreter",
+  "bazelVerdict": null,
+  "kernel": "new",
+  "anttSHA256": "98a0af2212166c8a464f0673eb021131fff2f1a85bf2cf1a1cab35fc2bc59b6a",
+  "checkerSHA256": "70a442325dc371e5ac8a6283aae11755cbb767a423af7d6bbea8a87bd9938794",
+  "sourceSHA256": "e1a9bca51364b548973a24aaab705c8afb2bdbe6d0d91a78cf202046b6ef0391",
+  "nativeExtensions": [
+    "nat",
+    "char",
+    "string"
+  ],
+  "rattleSHA256": "5db23e48fd7eb31733f9cd5937ce28e58b29d49d4c6bddbff7245d91d51e3c42",
+  "specsSHA256": "429ffbfd54d9b2396a4e37999f1a927cc140c1d99c853ee8ac5eaef87503e959",
+  "mirSHA256": "60db89987e91858b3b0e788b9ca17e150ffb9505e006460b1275a0d8b9dd9d7a",
+  "checked": {
+    "admitted": 174,
+    "rejected": 0,
+    "holes": 0,
+    "terms": [
+      "authority_contract",
+      "sender_contract",
+      "receiver_contract",
+      "tenant_denied",
+      "event_denied",
+      "access_denied",
+      "grant_changed",
+      "revoked_denied",
+      "read_only",
+      "missing_stale",
+      "stale_rejected",
+      "unknown_hold",
+      "stage_hidden",
+      "commit_atomic",
+      "abort_atomic",
+      "lost_replay",
+      "receiver_rollback",
+      "sender_refines",
+      "receiver_refines",
+      "step_refines",
+      "initial_refines",
+      "history_refines",
+      "replies_refine",
+      "mir_p02_once",
+      "mir_p03_once",
+      "fresh_progress"
+    ],
+    "coreItems": 537,
+    "coreSHA256": "228662b4a410b388a6f9ba5a53578a9f5919672b95584249f61a4a2dcfb0aee5",
+    "tableSHA256": "41692de98b448025f02df0056aae2ad78690441a15646726693abf912bf8b9b9"
+  },
+  "withoutToken": {
+    "rattleSHA256": "6a556549fd8288978f0603a8b5b56c83a04fed982d16567f03296843ec18a633",
+    "mirSHA256": "d20733b4a9512cb22284190b4cbc3ecb526cf9742c598f43f64003167383b437",
+    "refused": {
+      "admitted": 115,
+      "rejected": 1,
+      "holes": 0
+    },
+    "failedClaim": "sender_contract",
+    "differences": {
+      "authorize": 0,
+      "sender_step": 8,
+      "receiver_step": 0
+    },
+    "witness": {
+      "admitted": 130,
+      "rejected": 0,
+      "holes": 0,
+      "terms": [
+        "wrong_stage",
+        "wrong_commit"
+      ],
+      "coreItems": 417,
+      "coreSHA256": "16faec2531baf0972205a2d76a187a023f52f048d287307425528b4473b30034",
+      "tableSHA256": "a0f4be5971f2fdf321bd4324403108906c96b4ddf799e9e05ffb63764b96c693"
+    }
+  },
+  "inputSHA256": "a769f8056323d6129bdec03368e0d10369ddd8e9b8bb3e6320ca038402bf16a4",
+  "runs": 216,
+  "steps": 3332,
+  "calls": {
+    "receiver_step": 634,
+    "sender_step": 976,
+    "authorize": 428
+  },
+  "policies": {
+    "A": {
+      "runs": 54,
+      "steps": 833,
+      "staleQueue": 1,
+      "duplicate": 12,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 50,
+      "queues": 54,
+      "effects": 62,
+      "senderWaits": 24,
+      "receiverWaits": 0
+    },
+    "B": {
+      "runs": 54,
+      "steps": 833,
+      "staleQueue": 0,
+      "duplicate": 12,
+      "recovered": 0,
+      "conflict": 0,
+      "manual": 0,
+      "sent": 50,
+      "queues": 53,
+      "effects": 62,
+      "senderWaits": 24,
+      "receiverWaits": 0
+    },
+    "C": {
+      "runs": 54,
+      "steps": 833,
+      "staleQueue": 0,
+      "duplicate": 10,
+      "recovered": 1,
+      "conflict": 1,
+      "manual": 0,
+      "sent": 48,
+      "queues": 51,
+      "effects": 60,
+      "senderWaits": 24,
+      "receiverWaits": 0
+    },
+    "D": {
+      "runs": 54,
+      "steps": 833,
+      "staleQueue": 0,
+      "duplicate": 0,
+      "recovered": 6,
+      "conflict": 5,
+      "manual": 2,
+      "sent": 42,
+      "queues": 49,
+      "effects": 49,
+      "senderWaits": 24,
+      "receiverWaits": 55
+    }
+  },
+  "hashes": {
+    "mir": "7430f132564d65f9ff54661868044dda2989a128c91aa97937fcdb745e90a4bf",
+    "AnTT": "7430f132564d65f9ff54661868044dda2989a128c91aa97937fcdb745e90a4bf",
+    "JS": "7430f132564d65f9ff54661868044dda2989a128c91aa97937fcdb745e90a4bf",
+    "PostgreSQL": "7430f132564d65f9ff54661868044dda2989a128c91aa97937fcdb745e90a4bf"
+  },
+  "violations": [
+    {
+      "policy": "B",
+      "id": "stale-f1",
+      "firstStep": 16,
+      "command": "y.apply",
+      "observed": "applied",
+      "expected": "stale",
+      "commitStep": 17,
+      "receipt": {
+        "id": "y",
+        "tenantId": "T",
+        "eventId": "E",
+        "approvedToken": "F1",
+        "failureToken": "F2"
+      }
+    },
+    {
+      "policy": "C",
+      "id": "stale-f1",
+      "firstStep": 16,
+      "command": "y.apply",
+      "observed": "applied",
+      "expected": "stale",
+      "commitStep": 17,
+      "receipt": {
+        "id": "y",
+        "tenantId": "T",
+        "eventId": "E",
+        "approvedToken": "F1",
+        "failureToken": "F2"
+      }
+    },
+    {
+      "policy": "D",
+      "id": "stale-f1",
+      "firstStep": 16,
+      "command": "y.apply",
+      "observed": "applied",
+      "expected": "stale",
+      "commitStep": 17,
+      "receipt": {
+        "id": "y",
+        "tenantId": "T",
+        "eventId": "E",
+        "approvedToken": "F1",
+        "failureToken": "F2"
+      }
+    }
+  ]
+}

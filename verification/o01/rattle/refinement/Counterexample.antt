@@ -1,0 +1,9 @@
+-- The same command pair under the mutation, with unchanged contracts.
+wrong_stage :
+    Id (Row × Reply) (sendMir (failed two) (request one (missing on))) (held two one, applied)
+wrong_stage = refl
+
+wrong_commit :
+    let y = sendMir (failed two) (request one (missing on)) in
+    Id (Row × Reply) (sendMir y.0 finish) (pending two, queued two)
+wrong_commit = refl

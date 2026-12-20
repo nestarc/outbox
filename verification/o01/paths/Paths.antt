@@ -1,0 +1,302 @@
+-- O01-4. Append to the O01-3 transition definitions. Commands are inputs,
+-- not observations. Both guards in step are fixed for one normalization.
+data Actor : Type 0 where
+  alice bob carol nobody : Actor
+  nextReview : Actor → Actor
+
+data Op : Type 0 where
+  startA otherA timeoutA startB backB reportB endA backA proofA : Op
+  startR endR backR reportR startS endS reportS : Op
+  retryStart retryBack retryReport : N → Op
+  revokeGrant issueGrant : Op
+  approve read miss prepare commit lose abortTx revoke : Actor → Op
+
+abbrev Ops : Type 0
+Ops = Seq Op
+
+abbrev Plans : Type 0
+Plans = Seq Ops
+
+abbrev append : {A : Type 0} → Seq A → Seq A → Seq A
+append [] ys = ys
+append (x ∷ xs) ys = x ∷ append xs ys
+
+abbrev prefix : Ops → Plans → Plans
+prefix xs [] = []
+prefix xs (ys ∷ rest) = append xs ys ∷ prefix xs rest
+
+abbrev failure : Op → Ops
+failure a = [ a, timeoutA, startB, backB, reportB ]
+
+abbrev resend : Ops
+resend = [ startR, endR, reportR ]
+
+abbrev retryOps : Ops
+retryOps = append [ approve alice, read alice, prepare alice, commit alice ] resend
+
+-- Insert A's resolution into each gap from approval through R's start.
+abbrev slots : Op → Ops → Plans
+slots a [] = [ [ a, endR, reportR ] ]
+slots a (x ∷ xs) = (a ∷ x ∷ append xs [ endR, reportR ]) ∷ prefix [ x ] (slots a xs)
+
+abbrev timings : Op → Plans
+timings a =
+    let ops = [ read alice, prepare alice, commit alice, startR ] in
+    prefix (append (failure a) [ approve alice ]) (append (slots endA ops) (slots backA ops))
+
+-- All shuffles of the two ordered approval/read pairs, followed by
+-- either lock order and either outcome of the first sender transaction.
+abbrev contend : Actor → Actor → Op → Ops
+contend i j op = append [ prepare i, prepare j, op, prepare j, commit j ] resend
+
+abbrev races : Plans
+races = [ contend alice bob (commit alice), contend alice bob (abortTx alice),
+    contend bob alice (commit bob), contend bob alice (abortTx bob) ]
+
+abbrev shuffle : N → Ops → Ops → Plans
+shuffle n [] ys = prefix ys races
+shuffle n xs [] = prefix xs races
+shuffle z xs ys = []
+shuffle (s n) (x ∷ xs) (y ∷ ys) =
+    append (prefix [ x ] (shuffle n xs (y ∷ ys))) (prefix [ y ] (shuffle n (x ∷ xs) ys))
+
+abbrev operators : Plans
+operators =
+    prefix [ backA ] (shuffle (s (s two)) [ approve alice, read alice ] [ approve bob, read bob ])
+
+abbrev exceptions : Plans
+exceptions =
+    let lost = [ backA, approve alice, read alice, prepare alice, lose alice ] in
+    let again = [ backA, approve alice, read alice, approve bob, prepare alice, commit alice,
+      startR, backR, reportR ] in
+    [ append [ endA, approve alice, miss alice, prepare alice, commit alice ] resend,
+      append lost (prepare alice ∷ resend), append lost [ revokeGrant, prepare alice ],
+      [ backA, approve alice, read alice, revoke alice, prepare alice, commit alice ],
+      [ backA, approve alice, read alice, revokeGrant, issueGrant, prepare alice, commit alice ],
+      append again [ read bob, prepare bob, commit bob ],
+      append again [ prepare alice, approve carol, read carol, prepare carol, commit carol, startS,
+        endS, reportS ] ]
+
+abbrev withKey : Plans
+withKey =
+    append (timings startA)
+      (append (timings otherA) (prefix (failure startA) (append operators exceptions)))
+
+abbrev withoutKey : Plans
+withoutKey =
+    prefix (failure startA)
+      [ append [ approve alice, read alice, prepare alice, commit alice, endA ] resend,
+        backA ∷ retryOps, backA ∷ proofA ∷ retryOps ]
+
+-- The driver retains inputs visible to the caller separately from the
+-- committed row and book. A grant and a receipt belong to a review ID.
+data Mode : Type 0 where
+  ignoreRead useRead requireProof : Mode
+
+data Phase : Type 0 where
+  ready busy dead done : Phase
+
+data Life : Type 0 where
+  inflight resolved confirmed : Life
+
+abbrev Review : Type 0
+Review = N × N × Book × Bit
+
+abbrev Reviews : Type 0
+Reviews = Actor → Review
+
+-- A new approval by the same operator cannot own the previous approval's
+-- lock, consume its review or replace its receipt.
+abbrev owns : Actor → Actor → Bit
+owns alice alice = on
+owns bob bob = on
+owns carol carol = on
+owns (nextReview i) (nextReview j) = owns i j
+owns i j = off
+
+abbrev pickReview : Bit → Review → Reviews → Actor → Review
+pickReview on v old j = v
+pickReview off v old j = old j
+
+abbrev update : Actor → Review → Reviews → Reviews
+update i v old j = pickReview (owns i j) v old j
+
+-- Grant issuance, reviews and operator holding the sender lock.
+abbrev Desk : Type 0
+Desk = N × Reviews × Actor
+
+-- Delivery phase, number of failed attempts, A's local state and content.
+abbrev Traffic : Type 0
+Traffic = Phase × N × Life × N
+
+abbrev Machine : Type 0
+Machine = State × Traffic × Desk
+
+abbrev fresh : Machine
+fresh = (initial, (ready, z, resolved, one), (one, λ i. (z, z, empty, off), nobody))
+
+-- Observations not in the core protocol (e.g. a lost response after a
+-- real queue commit) are recorded alongside its actual reply.
+data Wire : Type 0 where
+  out : Reply → Wire
+  opened skipped revoked granted pendingAgain sent proved : Wire
+  approved lost : N → Wire
+  observed : Book → Wire
+
+abbrev generation : Row → N
+generation (failed g) = g
+generation (held g t) = g
+generation (pending g) = g
+
+abbrev view : Mode → Book → Life → View
+view ignoreRead b l = missing on
+view m (saved f r) l = seen f r one
+view requireProof empty confirmed = allBack
+view requireProof empty l = missing off
+view useRead empty l = missing on
+
+abbrev selectReview : Bit → N → View → Action
+selectReview on t v = request t v
+selectReview off t v = refused
+
+abbrev authorize : Mode → Life → N → Review → Action
+authorize m l z v = refused
+authorize m l g (t, j, b, on) = replay
+authorize m l g (t, j, b, off) = selectReview (same g j) t (view m b l)
+
+abbrev lock : Actor → Actor → Reply → Actor
+lock i old applied = i
+lock i old r = old
+
+abbrev startTx : Mode → State → Traffic → Desk → Actor → Machine × Wire
+startTx m x d (g, rs, old) i =
+    let y = step x (send (authorize m d.2 g (rs i))) in ((y.0, d, (g, rs, lock i old y.1)), out y.1)
+
+abbrev remember : Review → Review
+remember (t, g, b, k) = (t, g, b, on)
+
+abbrev acknowledge : Bit → Reply → Wire
+acknowledge on (queued g) = lost g
+acknowledge k r = out r
+
+abbrev finishTx : State → Traffic → Desk → Bit → Action → Bit → Machine × Wire
+finishTx x d a off act loss = ((x, d, a), skipped)
+finishTx x d (g, rs, i) on abort loss =
+    let y = step x (send abort) in ((y.0, d, (g, rs, nobody)), out y.1)
+finishTx x d (g, rs, i) on act loss =
+    let y = step x (send finish) in
+    ((y.0, (ready, d.1, d.2, d.3), (g, update i (remember (rs i)) rs, nobody)),
+      acknowledge loss y.1)
+
+abbrev rememberRead : Book → Review → Review
+rememberRead b (t, g, u, k) = (t, g, b, k)
+
+abbrev lookup : State → Traffic → Desk → Actor → Book → Machine × Wire
+lookup x d (g, rs, owner) i b =
+    ((x, d, (g, update i (rememberRead b (rs i)) rs, owner)), observed b)
+
+abbrev waitingForKey : Bit → Life → Wire
+waitingForKey on inflight = out waiting
+waitingForKey k l = opened
+
+abbrev launch : State → Traffic → Desk → Machine × Wire
+launch x (ready, n, l, f) a = ((x, (busy, n, l, f), a), waitingForKey keyGate l)
+launch x d a = ((x, d, a), skipped)
+
+abbrev resolveA : State → Traffic → Desk → Event → Machine × Wire
+resolveA x d a e = let y = step x e in ((y.0, (d.0, d.1, resolved, d.3), a), out y.1)
+
+abbrev receive : State → Traffic → Desk → Event → Machine × Wire
+receive x (busy, n, l, f) a e = let y = step x e in ((y.0, (busy, n, l, f), a), out y.1)
+receive x d a e = ((x, d, a), skipped)
+
+-- Only the explicit report following a receiver resolution can complete
+-- the active claim. The first timeout has not exhausted maxRetries = 2.
+abbrev report : State → Traffic → Desk → Wire → Machine × Wire
+report x d a skipped = ((x, d, a), skipped)
+report x d a (out (wrote r)) = ((x, (done, d.1, d.2, d.3), a), sent)
+report x d a (out (recovered r)) = ((x, (done, d.1, d.2, d.3), a), sent)
+report x d a w = let y = step x (send fail) in ((y.0, (dead, s d.1, d.2, d.3), a), out y.1)
+
+abbrev drive : Mode → Machine → Wire → Op → Machine × Wire
+drive m (x, d, a) prev startA = ((x, (busy, d.1, inflight, one), a), opened)
+drive m (x, d, a) prev otherA = ((x, (busy, d.1, inflight, z), a), opened)
+drive m (x, d, a) prev timeoutA = ((x, (ready, s d.1, d.2, d.3), a), pendingAgain)
+drive m (x, d, a) prev startB = launch x d a
+drive m (x, d, a) prev backB = receive x d a cancel
+drive m (x, d, a) prev reportB = report x d a prev
+drive m (x, d, a) prev endA = resolveA x d a (deliver d.3 one)
+drive m (x, d, a) prev backA = resolveA x d a cancel
+drive m (x, d, a) prev proofA = ((x, (d.0, d.1, confirmed, d.3), a), proved)
+drive m (x, d, a) prev startR = launch x d a
+drive m (x, d, a) prev endR = receive x d a (deliver one two)
+drive m (x, d, a) prev backR = receive x d a cancel
+drive m (x, d, a) prev reportR = report x d a prev
+drive m (x, d, a) prev (retryStart n) = launch x d a
+drive m (x, d, a) prev (retryBack n) = receive x d a cancel
+drive m (x, d, a) prev (retryReport n) = report x d a prev
+drive m (x, d, a) prev startS = launch x d a
+drive m (x, d, a) prev endS = receive x d a (deliver one (s two))
+drive m (x, d, a) prev reportS = report x d a prev
+drive m (x, d, a) prev (approve i) =
+    let t = generation x.0 in ((x, d, (a.0, update i (t, a.0, empty, off) a.1, a.2)), approved t)
+drive m (x, d, a) prev (read i) = lookup x d a i x.1
+drive m (x, d, a) prev (miss i) = lookup x d a i empty
+drive m (x, d, a) prev (prepare i) = startTx m x d a i
+drive m (x, d, a) prev (commit i) = finishTx x d a (owns i a.2) finish off
+drive m (x, d, a) prev (lose i) = finishTx x d a (owns i a.2) finish on
+drive m (x, d, a) prev (abortTx i) = finishTx x d a (owns i a.2) abort off
+drive m (x, d, a) prev (revoke i) =
+    let v = a.1 i in ((x, d, (a.0, update i (v.0, z, v.2, v.3) a.1, a.2)), revoked)
+drive m (x, d, a) prev revokeGrant = ((x, d, (z, a.1, a.2)), revoked)
+drive m (x, d, a) prev issueGrant = ((x, d, (two, a.1, a.2)), granted)
+
+-- The two append-only logs count actual commits independently of the
+-- first result. The approved token comes from the prior locked row.
+data Queued : Type 0 where
+  noneQueued : Queued
+  receipt : Actor → N → N → Queued → Queued
+
+data Effects : Type 0 where
+  noEffects : Effects
+  effect : N → N → Effects → Effects
+
+abbrev enqueue : Machine → Wire → Queued → Queued
+enqueue ((held g t, b), d, a) (out (queued n)) qs = receipt a.2 t n qs
+enqueue ((held g t, b), d, a) (lost n) qs = receipt a.2 t n qs
+enqueue x w qs = qs
+
+abbrev addEffect : Traffic → Wire → Effects → Effects
+addEffect d (out (wrote (s z))) es = effect d.3 one es
+addEffect d (out (wrote n)) es = effect one n es
+addEffect d w es = es
+
+data Sample : Type 0 where
+  sample : Op → Wire → Row → Phase → N → N → Actor → Book → Queued → Effects → Sample
+
+abbrev execute : Mode → Machine → Wire → Queued → Effects → Ops → Seq Sample
+execute m x w qs es [] = []
+execute m x w qs es (op ∷ ops) =
+    let y = drive m x w op in
+    let q = enqueue x y.1 qs in
+    let e = addEffect x.1 y.1 es in
+    let d = y.0 in sample op y.1 d.0.0 d.1.0 d.1.1 d.2.0 d.2.2 d.0.1 q e ∷ execute m d y.1 q e ops
+
+abbrev expand : Mode → Plans → Seq (Seq Sample)
+expand m [] = []
+expand m (p ∷ ps) = execute m fresh skipped noneQueued noEffects p ∷ expand m ps
+
+abbrev blind : Seq (Seq Sample)
+blind = expand ignoreRead withKey
+
+abbrev checked : Seq (Seq Sample)
+checked = expand useRead withKey
+
+abbrev basic : Seq (Seq Sample)
+basic = expand ignoreRead withoutKey
+
+abbrev lookupOnly : Seq (Seq Sample)
+lookupOnly = expand useRead withoutKey
+
+abbrev cautious : Seq (Seq Sample)
+cautious = expand requireProof withoutKey

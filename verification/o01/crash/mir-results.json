@@ -1,0 +1,20 @@
+{
+  "method": "Rattle reference MIR with a scalar AnTT interpreter",
+  "bazelVerdict": null,
+  "mirSHA256": "60db89987e91858b3b0e788b9ca17e150ffb9505e006460b1275a0d8b9dd9d7a",
+  "tableSHA256": "41692de98b448025f02df0056aae2ad78690441a15646726693abf912bf8b9b9",
+  "inputSHA256": "15aa90a712d8b39dc79e23ea20f46dd134c618f533ae909971ad17e80d63a2ad",
+  "runs": 212,
+  "steps": 3364,
+  "calls": {
+    "receiver_step": 641,
+    "sender_step": 884,
+    "authorize": 376
+  },
+  "hashes": {
+    "mir": "9c01c4593bca120b121b2d2e4775a06dd524c39425f7ebdd0ba24483a08453cb",
+    "AnTT": "9c01c4593bca120b121b2d2e4775a06dd524c39425f7ebdd0ba24483a08453cb",
+    "JS": "9c01c4593bca120b121b2d2e4775a06dd524c39425f7ebdd0ba24483a08453cb",
+    "PostgreSQL": "9c01c4593bca120b121b2d2e4775a06dd524c39425f7ebdd0ba24483a08453cb"
+  }
+}

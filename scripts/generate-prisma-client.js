@@ -14,8 +14,8 @@ function main() {
   const prismaMajor = Number(prismaManifest.version.split('.')[0]);
   const schema =
     prismaMajor >= 7
-      ? 'test/e2e/prisma/schema.prisma'
-      : 'test/e2e/prisma/schema.prisma6.prisma';
+      ? 'tests/e2e/prisma/schema.prisma'
+      : 'tests/e2e/prisma/schema.prisma6.prisma';
   const prismaCli = path.join(
     workspaceDirectory,
     'node_modules',

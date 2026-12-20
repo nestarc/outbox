@@ -92,7 +92,7 @@ for (const [name, definition] of [
 
 assert.match(buildAndTest, /node-version: '22'/);
 assert.match(buildAndTest, /npm run test:nest12-consumer/);
-assert.match(buildAndTest, /node scripts\/test-package-exports\.js/);
+assert.match(buildAndTest, /node scripts\/check-package-exports\.js/);
 assert.match(buildAndTest, /npm run audit:production/);
 assert.match(buildAndTest, /run: npm run test:cov/);
 assert.ok(
@@ -122,12 +122,12 @@ for (const definition of [ci, buildAndTest]) {
 }
 assert.equal(
   require('../package.json').scripts['test:cov'],
-  'node scripts/test-critical-coverage.js',
+  'node scripts/check-critical-coverage.js',
 );
 assert.match(compatibilityNode24, /node-version: '24'/);
 assert.match(
   compatibilityNode24,
-  /node scripts\/test-modern-consumer\.js --nest12/,
+  /node scripts\/check-modern-consumer\.js --nest12/,
 );
 assert.doesNotMatch(workflow, /node-version: '20'/);
 assert.match(

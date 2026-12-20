@@ -1,0 +1,62 @@
+// Pure state deltas. Each tag selects both the next state and the reply.
+// IDs and stored results stay in the input record, never in an integer tag.
+// The representation and its interpretation are in refinement/Step.antt.
+
+#[total]
+pub fn authorize(
+    tenant: bool, event: bool, access: bool, consumed: bool,
+    current: bool, revoked: bool,
+) -> u8
+    ensures { result ≡ specs.permission tenant event access consumed current revoked }
+{
+    if tenant {
+        if event {
+            if access {
+                if consumed { 6 } else if current {
+                    if revoked { 5 } else { 10 }
+                } else { 5 }
+            } else { 5 }
+        } else { 5 }
+    } else { 5 }
+}
+
+// Finish/abort are delivered only for the owning transaction.
+// 0 idle, 1 new failure, 2 wait, 3 commit queue, 4 roll back,
+// 5 deny, 6 read receipt, 7 stale, 8 recover, 9 conflict,
+// 10 stage update, 11 hold for manual resolution.
+#[total]
+pub fn sender_step(
+    locked: bool, finish: bool, aborting: bool, failing: bool,
+    denied: bool, replay: bool, pending: bool, missing_token: bool,
+    token_changed: bool, found: bool, same_content: bool, safe: bool,
+) -> u8
+    ensures { result ≡ specs.sender_delta locked finish aborting failing denied replay pending missing_token token_changed found same_content safe }
+{
+    if locked {
+        if finish { 3 } else if aborting { 4 } else { 2 }
+    } else if finish { 0 }
+    else if aborting { 0 }
+    else if failing { 1 }
+    else if denied { 5 }
+    else if replay { 6 }
+    else if pending { 7 }
+    else if missing_token { 7 }
+    else if token_changed { 7 }
+    else if found { if same_content { 8 } else { 9 } }
+    else if safe { 10 }
+    else { 11 }
+}
+
+// 12 installs the first binding. Only a control without a unique key can
+// append a second effect (13). Neither recovery nor conflict writes.
+#[total]
+pub fn receiver_step(
+    rollback: bool, exists: bool, unique: bool, same_content: bool,
+) -> u8
+    ensures { result ≡ specs.receiver_delta rollback exists unique same_content }
+{
+    if rollback { 4 }
+    else if exists {
+        if unique { if same_content { 8 } else { 9 } } else { 13 }
+    } else { 12 }
+}

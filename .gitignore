@@ -92,7 +92,7 @@ out
 # Nuxt.js build / generate output
 .nuxt
 dist
-test/e2e/generated/
+tests/e2e/generated/
 
 # Gatsby files
 .cache/

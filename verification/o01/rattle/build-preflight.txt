@@ -1,0 +1,8 @@
+Linux x86_64 with AVX2
+Memory limit 8124452 KiB (upstream recommends 16 GiB)
+Warning: below the recommended memory budget.
+Workspace free space 134889916 KiB (upstream estimates 10 GB)
+Missing gcc.
+Missing bazel (install Bazelisk as bazel).
+Missing executable compiler: /upstream/rattle/build/rattle
+Preflight failed. Bazel was not started.

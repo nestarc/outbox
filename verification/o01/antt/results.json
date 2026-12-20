@@ -1,0 +1,88 @@
+{
+  "kernel": "new",
+  "anttSHA256": "98a0af2212166c8a464f0673eb021131fff2f1a85bf2cf1a1cab35fc2bc59b6a",
+  "checkerSHA256": "70a442325dc371e5ac8a6283aae11755cbb767a423af7d6bbea8a87bd9938794",
+  "sourceSHA256": "e1a9bca51364b548973a24aaab705c8afb2bdbe6d0d91a78cf202046b6ef0391",
+  "traceSHA256": "4056733396061a727f3d3fb2a7071d5d827608f873864cccc4bb4fdd23a480fe",
+  "traceInput": "O01-2 JSONL",
+  "claims": [
+    "p01_stale",
+    "p01_locked",
+    "p01_commit",
+    "p02_once",
+    "p03_saved",
+    "p03_once",
+    "p04_recover",
+    "p05_conflict",
+    "confirmed_read",
+    "p06_manual",
+    "p07_protected",
+    "p07_rollback",
+    "p07_first"
+  ],
+  "examples": [
+    "p07_fresh_f2",
+    "late_while_locked",
+    "sender_race"
+  ],
+  "paths": [
+    "db_stale",
+    "db_after_read",
+    "db_after_queue",
+    "db_during_send"
+  ],
+  "protected": {
+    "admitted": 91,
+    "rejected": 0,
+    "holes": 0,
+    "coreItems": 306,
+    "coreSHA256": "18eff1ed82519c3a06ebedd1883941573652b8ef80500435570357d0baf1f90e"
+  },
+  "withoutToken": {
+    "admitted": 84,
+    "rejected": 7,
+    "holes": 0,
+    "direct": [
+      "db_stale",
+      "p01_stale",
+      "valid_sender"
+    ],
+    "blocked": 4,
+    "violations": [
+      "db_stale"
+    ],
+    "witnessed": {
+      "admitted": 36,
+      "rejected": 0,
+      "holes": 0,
+      "coreItems": 155,
+      "coreSHA256": "c034f5207a4a17bb845cd3587045f41ab7be2186bed42c71839f42bceaf3d4ea"
+    }
+  },
+  "withoutKey": {
+    "admitted": 82,
+    "rejected": 9,
+    "holes": 0,
+    "direct": [
+      "db_after_queue",
+      "db_after_read",
+      "db_during_send",
+      "late_while_locked",
+      "p03_saved",
+      "read_saved"
+    ],
+    "blocked": 3,
+    "violations": [
+      "db_after_read",
+      "db_after_queue",
+      "db_during_send"
+    ],
+    "witnessed": {
+      "admitted": 36,
+      "rejected": 0,
+      "holes": 0,
+      "coreItems": 155,
+      "coreSHA256": "19e16600335063caeece87a8f64e21d359e3b9efef3f948b142e20d08f325015"
+    }
+  }
+}

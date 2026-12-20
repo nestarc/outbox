@@ -5,7 +5,7 @@ const databaseUrl =
   'postgresql://test:test@localhost:5433/outbox_test';
 
 export default defineConfig({
-  schema: 'test/e2e/prisma/schema.prisma',
+  schema: 'tests/e2e/prisma/schema.prisma',
   datasource: {
     url: databaseUrl,
   },

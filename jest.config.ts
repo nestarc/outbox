@@ -59,8 +59,8 @@ const config: Config = {
       transformIgnorePatterns,
       clearMocks: true,
       restoreMocks: true,
-      testMatch: ['<rootDir>/test/**/*.spec.ts'],
-      testPathIgnorePatterns: ['<rootDir>/test/e2e/'],
+      testMatch: ['<rootDir>/tests/**/*.spec.ts'],
+      testPathIgnorePatterns: ['<rootDir>/tests/e2e/'],
     },
     {
       displayName: 'e2e',
@@ -71,7 +71,7 @@ const config: Config = {
       transformIgnorePatterns,
       clearMocks: true,
       restoreMocks: true,
-      testMatch: ['<rootDir>/test/e2e/**/*.e2e-spec.ts'],
+      testMatch: ['<rootDir>/tests/e2e/**/*.e2e-spec.ts'],
     },
   ],
 };
