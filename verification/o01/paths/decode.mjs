@@ -53,7 +53,19 @@ function nat(n) {
   return 1 + nat(n[1]);
 }
 
-const actors = { alice: 'x', bob: 'y', carol: 'z', nobody: null };
+const actors = { alice: 'x', bob: 'y', carol: 'z' };
+function reviewId(actor) {
+  let round = 1;
+  while (Array.isArray(actor)) {
+    assert.equal(actor.length, 2);
+    assert.equal(actor[0], 'nextReview');
+    actor = actor[1];
+    round++;
+  }
+  const name = lookup(actors, actor);
+  return round === 1 ? name : name + round;
+}
+
 const phases = {
   ready: 'PENDING',
   busy: 'PROCESSING',
@@ -90,10 +102,20 @@ const reviews = {
   abortTx: 'rollback',
   revoke: 'revoke',
 };
+const retries = {
+  retryStart: 'send',
+  retryBack: 'rollback',
+  retryReport: 'report',
+};
 
 function commandOf(op) {
   if (typeof op === 'string') return lookup(actions, op);
-  return lookup(actors, op[1]) + '.' + lookup(reviews, op[0]);
+  if (Object.hasOwn(retries, op[0])) {
+    const round = nat(op[1]);
+    assert.ok(round > 0, 'Retry numbers start at one');
+    return 'R' + round + '.' + retries[op[0]];
+  }
+  return reviewId(op[1]) + '.' + lookup(reviews, op[0]);
 }
 
 const event = { tenantId: 'T', eventId: 'E' };
@@ -132,7 +154,7 @@ function receipts(q) {
   return [
     ...receipts(tail),
     {
-      id: lookup(actors, actor),
+      id: reviewId(actor),
       ...event,
       approvedToken: token(approved),
       failureToken: token(actual),
@@ -171,7 +193,8 @@ function replyOf(w, op, commits) {
   }
   assert.equal(tag, 'out');
   if (value === 'replayed') {
-    const receipt = commits.find((c) => c.id === lookup(actors, op[1]));
+    const id = reviewId(op[1]);
+    const receipt = commits.find((c) => c.id === id);
     assert.ok(receipt, 'Missing original receipt');
     return { outcome: 'replayed', receipt };
   }
@@ -218,7 +241,7 @@ function sample(op, wire, row, phase, count, grant, actor, first, queued, log) {
     },
     issued: nat(generation),
     grant: nat(grant) || null,
-    prepared: lookup(actors, actor),
+    prepared: actor === 'nobody' ? null : reviewId(actor),
     approvedToken: kind === 'held' ? token(approved) : null,
     commits,
     first: book(first),

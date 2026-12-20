@@ -1,0 +1,110 @@
+-- O01-5. Append to the O01-4 driver. Approval IDs remain available for
+-- delayed requests and for reading receipts after a later failure.
+abbrev three : N
+three = s two
+
+abbrev third : Actor → Actor
+third i = nextReview (nextReview i)
+
+abbrev fourth : Actor → Actor
+fourth i = nextReview (third i)
+
+abbrev reviews : Actor → Actor → Actor → Ops
+reviews x y k = [ approve x, approve y, approve k, read k, read y, read x ]
+
+abbrev success : Ops
+success = [ startS, endS, reportS ]
+
+abbrev refail : N → Ops
+refail n = [ retryStart n, retryBack n, retryReport n ]
+
+-- The first three calls launch independent transactions. Repeating prepare
+-- collects a pending statement after its predecessor releases the lock.
+abbrev arrivals : Actor → Actor → Actor → Ops
+arrivals i j k = [ prepare i, prepare j, prepare k ]
+
+abbrev settle : Actor → Actor → Actor → N → Ops
+settle i j k z = [ commit i, prepare j, commit j, prepare k, commit k ]
+settle i j k (s z) = [ abortTx i, prepare j, commit j, prepare k, commit k ]
+settle i j k (s (s z)) = [ abortTx i, prepare j, abortTx j, prepare k, commit k ]
+settle i j k n =
+    [ abortTx i, prepare j, abortTx j, prepare k, abortTx k, prepare i, commit i ]
+
+abbrev contest : Actor → Actor → Actor → N → Ops
+contest i j k n = append (arrivals i j k) (settle i j k n)
+
+abbrev orders : (Actor → Actor → Actor → Plans) → Plans
+orders f =
+    append (f alice bob carol) (append (f alice carol bob)
+      (append (f bob alice carol) (append (f bob carol alice)
+        (append (f carol alice bob) (f carol bob alice)))))
+
+abbrev singleRound : Actor → Actor → Actor → Plans
+singleRound i j k =
+    prefix (reviews alice bob carol)
+      [ append (contest i j k z) success, append (contest i j k one) success,
+        append (contest i j k two) success, append (contest i j k three) success ]
+
+-- Each position wins once. Replays of the first two receipts occur on F3.
+abbrev repeated : Actor → Actor → Actor → Plans
+repeated i j k =
+    let a = append (reviews alice bob carol) (contest i j k z) in
+    let b = append (reviews (nextReview alice) (nextReview bob) (nextReview carol))
+      (contest (nextReview i) (nextReview j) (nextReview k) one) in
+    let c = append (reviews (third alice) (third bob) (third carol))
+      (contest (third i) (third j) (third k) two) in
+    let last = append [ prepare i, prepare (nextReview j) ]
+      (append c (prepare (third k) ∷ success)) in
+    [ append a (append (refail one) (append b (append (refail two) last))) ]
+
+abbrev advance : Actor → Actor → Actor → N → Ops
+advance i j k n = append (reviews i j k) (prepare i ∷ commit i ∷ refail n)
+
+abbrev toFourth : Ops
+toFourth =
+    append (advance alice bob carol one)
+      (append (advance (nextReview alice) (nextReview bob) (nextReview carol) two)
+        (advance (third alice) (third bob) (third carol) three))
+
+-- Two old unconsumed reviews queue behind the current F4 holder.
+-- The holder aborts, then retries after both old requests have completed.
+abbrev delayed : Actor → Actor → Ops
+delayed i j =
+    let x = fourth alice in
+    append [ prepare alice, prepare (nextReview alice), prepare (third alice),
+      approve x, read x, prepare x, prepare i, prepare j, abortTx x,
+      prepare i, commit i, prepare j, commit j, prepare x, commit x ] success
+
+abbrev mixed : Plans
+mixed =
+    prefix toFourth
+      [ delayed bob (nextReview carol), delayed bob (third carol),
+        delayed (nextReview bob) carol, delayed (nextReview bob) (third carol),
+        delayed (third bob) carol, delayed (third bob) (nextReview carol) ]
+
+-- A is still in flight across F1..F4. No sender request sees its future.
+abbrev late : Op → Plans
+late a =
+    let i = fourth alice in
+    let j = fourth bob in
+    let k = fourth carol in
+    let begin = append (failure a) (append toFourth (reviews i j k)) in
+    let locks = arrivals i j k in
+    let finishers = settle i j k two in
+    let race = append locks finishers in
+    prefix begin
+      [ endA ∷ append race success, append locks (endA ∷ append finishers success),
+        append race [ startS, endA, endS, reportS ],
+        append race [ startS, backA, endS, reportS ] ]
+
+abbrev rounds : Plans
+rounds =
+    let resolvedA = append (failure startA) [ backA ] in
+    let cases = append (orders singleRound) (append (orders repeated) mixed) in
+    append (prefix resolvedA cases) (append (late startA) (late otherA))
+
+abbrev roundsBlind : Seq (Seq Sample)
+roundsBlind = expand ignoreRead rounds
+
+abbrev roundsChecked : Seq (Seq Sample)
+roundsChecked = expand useRead rounds

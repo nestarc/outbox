@@ -1,3 +1,5 @@
+import { isDelivery } from './commands.mjs';
+
 // O01-1. One event, one business key, maxRetries = 2. The content is
 // deliberately outside the key. Each run starts with two independent DBs.
 const event = { tenantId: 'T', eventId: 'E' };
@@ -145,7 +147,7 @@ function step(sender, receiver, policy, command) {
   if (extra !== undefined || (op === 'sendOther' && name !== 'A')) {
     throw new Error('Invalid command ' + command);
   }
-  if (['A', 'B', 'R', 'S'].includes(name)) {
+  if (isDelivery(name)) {
     switch (op) {
       case 'send':
       case 'sendOther':
@@ -187,7 +189,8 @@ function step(sender, receiver, policy, command) {
       sender.row.failureToken = 'F' + ++sender.issued;
     return { outcome: 'edited' };
   }
-  if (['x', 'y', 'z'].includes(name)) {
+  // A new review of a later failure gets its own single-use ID (x2, x3…).
+  if (/^[xyz](?:[2-9]|[1-9]\d+)?$/.test(name)) {
     switch (op) {
       case 'approve': {
         const { status, failureToken } = sender.row;

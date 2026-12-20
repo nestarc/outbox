@@ -55,16 +55,23 @@ export async function waitForBlock(observer, blocked, blocker, tracked) {
   });
   const deadline = performance.now() + 5000;
   while (!finished) {
+    // A third updater may wait on the first waiter's tuple lock.
+    // UNION visits each PID only once even if the wait graph cycles.
     const {
       rows: [row],
     } = await observer.query(
-      'SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS blocked',
+      `WITH RECURSIVE blockers(pid) AS (
+         SELECT unnest(pg_blocking_pids($2::int))
+         UNION
+         SELECT unnest(pg_blocking_pids(pid)) FROM blockers
+       )
+       SELECT EXISTS (SELECT 1 FROM blockers WHERE pid = $1::int) AS blocked`,
       [blocker.processID, blocked.processID],
     );
     if (row.blocked) return true;
     if (performance.now() > deadline) {
       throw new Error(
-        `No observed lock edge ${blocked.processID} -> ${blocker.processID}`,
+        `No observed lock path ${blocked.processID} -> ${blocker.processID}`,
       );
     }
   }

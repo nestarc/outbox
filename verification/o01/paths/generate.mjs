@@ -34,35 +34,25 @@ export function jsonl(rows) {
   return rows.map((row) => JSON.stringify(row, canonical) + '\n').join('');
 }
 
-export function generate() {
+export function generateCorpus(extra, identifyPaths, enumerate) {
   const checks = [];
   const inputs = [];
   const expected = [];
   withProject(({ verify, normalize }) => {
     function expand(tokenCheck, keyGate, names) {
       const terms = ['step', 'drive', 'execute', ...names];
-      const checked = verify(program(tokenCheck, keyGate), terms);
+      const checked = verify(program(tokenCheck, keyGate) + extra, terms);
       checks.push({ tokenCheck, keyGate, terms, ...checked });
       return Object.fromEntries(
         names.map((name) => [name, decode(normalize(name))]),
       );
     }
-    const neither = expand(false, false, ['blind', 'basic']);
-    const token = expand(true, false, [
-      'blind',
-      'basic',
-      'checked',
-      'lookupOnly',
-      'cautious',
-    ]);
-    const both = expand(true, true, ['checked']);
-
-    function add(policy, available, unavailable) {
+    function add(policy, available, unavailable = []) {
       const paths = [
         ...available.map((p) => ({ ...p, keyAvailable: true })),
         ...unavailable.map((p) => ({ ...p, keyAvailable: false })),
       ];
-      const ids = identify(paths);
+      const ids = identifyPaths(paths);
       if (inputs.length)
         assert.deepEqual(
           ids,
@@ -74,10 +64,7 @@ export function generate() {
         expected.push({ policy, id, keyAvailable, steps });
       }
     }
-    add('A', neither.blind, neither.basic);
-    add('B', token.blind, token.basic);
-    add('C', token.checked, token.lookupOnly);
-    add('D', both.checked, token.cautious);
+    enumerate(expand, add);
   });
   const summary = {
     ...tools,
@@ -91,17 +78,35 @@ export function generate() {
   return { inputs, expected, summary };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+export function generate() {
+  return generateCorpus('', identify, (expand, add) => {
+    const neither = expand(false, false, ['blind', 'basic']);
+    const token = expand(true, false, [
+      'blind',
+      'basic',
+      'checked',
+      'lookupOnly',
+      'cautious',
+    ]);
+    const both = expand(true, true, ['checked']);
+    add('A', neither.blind, neither.basic);
+    add('B', token.blind, token.basic);
+    add('C', token.checked, token.lookupOnly);
+    add('D', both.checked, token.cautious);
+  });
+}
+
+export function printCorpus(build) {
   const mode = process.argv[2];
   assert.ok(
     process.argv.length <= 3 &&
       [undefined, '--inputs', '--expected'].includes(mode),
-    'Usage: node verification/o01/paths/generate.mjs [--inputs|--expected]',
+    'Usage: node ' + process.argv[1] + ' [--inputs|--expected]',
   );
-  const { inputs, expected, summary } = generate();
+  const { inputs, expected, summary } = build();
   if (!mode) console.log(JSON.stringify(summary, null, 2));
   else process.stdout.write(jsonl(mode === '--inputs' ? inputs : expected));
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  printCorpus(generate);

@@ -3,7 +3,7 @@
   "anttSHA256": "98a0af2212166c8a464f0673eb021131fff2f1a85bf2cf1a1cab35fc2bc59b6a",
   "checkerSHA256": "70a442325dc371e5ac8a6283aae11755cbb767a423af7d6bbea8a87bd9938794",
   "sourceSHA256": "e1a9bca51364b548973a24aaab705c8afb2bdbe6d0d91a78cf202046b6ef0391",
-  "pathsSHA256": "8b488f3594698f3bca73e057ac277c0f65c4f2a1e89fbc036a41106a54e7694a",
+  "pathsSHA256": "0c83f5b5a5abc3395017321bcec5d3cdc6e02ce9a028754c67c4d244071d0bb8",
   "checks": [
     {
       "tokenCheck": false,
@@ -15,11 +15,11 @@
         "blind",
         "basic"
       ],
-      "admitted": 91,
+      "admitted": 92,
       "rejected": 0,
       "holes": 0,
-      "coreItems": 336,
-      "coreSHA256": "637cabe600a3838d3076ff7428aa59c19739a148801eed7dff308275add0bb42"
+      "coreItems": 342,
+      "coreSHA256": "445f48ba3e8a4fe9835e0c01154cede5a4e8e3a1d11a66cd5d5f5de8cb74acea"
     },
     {
       "tokenCheck": true,
@@ -34,11 +34,11 @@
         "lookupOnly",
         "cautious"
       ],
-      "admitted": 91,
+      "admitted": 92,
       "rejected": 0,
       "holes": 0,
-      "coreItems": 336,
-      "coreSHA256": "f0f4010494e739904c65d75f018c0681aeb8a6a41b3ded5748e301369b38a221"
+      "coreItems": 342,
+      "coreSHA256": "7a9deaef94c36756ea01add5d4bd3e766030c69a7c48408e0c21ad1628142f54"
     },
     {
       "tokenCheck": true,
@@ -49,11 +49,11 @@
         "execute",
         "checked"
       ],
-      "admitted": 91,
+      "admitted": 92,
       "rejected": 0,
       "holes": 0,
-      "coreItems": 336,
-      "coreSHA256": "6c541b389fb6b92d81c1c761b8d714c2c74344155f72d4561890660e855ab593"
+      "coreItems": 342,
+      "coreSHA256": "6115911d3474af35ded5221775e3c609e93cf7393fc3de3a17d2ec2fd54b657a"
     }
   ],
   "runs": 216,

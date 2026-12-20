@@ -2,10 +2,12 @@
 -- not observations. Both guards in step are fixed for one normalization.
 data Actor : Type 0 where
   alice bob carol nobody : Actor
+  nextReview : Actor → Actor
 
 data Op : Type 0 where
   startA otherA timeoutA startB backB reportB endA backA proofA : Op
   startR endR backR reportR startS endS reportS : Op
+  retryStart retryBack retryReport : N → Op
   revokeGrant issueGrant : Op
   approve read miss prepare commit lose abortTx revoke : Actor → Op
 
@@ -103,11 +105,21 @@ Review = N × N × Book × Bit
 abbrev Reviews : Type 0
 Reviews = Actor → Review
 
+-- A new approval by the same operator cannot own the previous approval's
+-- lock, consume its review or replace its receipt.
+abbrev owns : Actor → Actor → Bit
+owns alice alice = on
+owns bob bob = on
+owns carol carol = on
+owns (nextReview i) (nextReview j) = owns i j
+owns i j = off
+
+abbrev pickReview : Bit → Review → Reviews → Actor → Review
+pickReview on v old j = v
+pickReview off v old j = old j
+
 abbrev update : Actor → Review → Reviews → Reviews
-update alice v old alice = v
-update bob v old bob = v
-update carol v old carol = v
-update i v old j = old j
+update i v old j = pickReview (owns i j) v old j
 
 -- Grant issuance, reviews and operator holding the sender lock.
 abbrev Desk : Type 0
@@ -167,12 +179,6 @@ abbrev acknowledge : Bit → Reply → Wire
 acknowledge on (queued g) = lost g
 acknowledge k r = out r
 
-abbrev owns : Actor → Actor → Bit
-owns alice alice = on
-owns bob bob = on
-owns carol carol = on
-owns i j = off
-
 abbrev finishTx : State → Traffic → Desk → Bit → Action → Bit → Machine × Wire
 finishTx x d a off act loss = ((x, d, a), skipped)
 finishTx x d (g, rs, i) on abort loss =
@@ -226,6 +232,9 @@ drive m (x, d, a) prev startR = launch x d a
 drive m (x, d, a) prev endR = receive x d a (deliver one two)
 drive m (x, d, a) prev backR = receive x d a cancel
 drive m (x, d, a) prev reportR = report x d a prev
+drive m (x, d, a) prev (retryStart n) = launch x d a
+drive m (x, d, a) prev (retryBack n) = receive x d a cancel
+drive m (x, d, a) prev (retryReport n) = report x d a prev
 drive m (x, d, a) prev startS = launch x d a
 drive m (x, d, a) prev endS = receive x d a (deliver one (s two))
 drive m (x, d, a) prev reportS = report x d a prev

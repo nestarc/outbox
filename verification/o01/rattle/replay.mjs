@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDelivery } from '../commands.mjs';
 
 const event = { tenantId: 'T', eventId: 'E' };
 const key = { tenantId: 'T', actionId: 'order-1', effectType: 'ship' };
@@ -188,7 +189,7 @@ export function replay({ policy, commands, keyAvailable = true }, call) {
 
   function perform(command) {
     const [id, op] = command.split('.');
-    if (['A', 'B', 'R', 'S'].includes(id)) return delivery(id, op);
+    if (isDelivery(id)) return delivery(id, op);
     const review = reviews.get(id);
     switch (op) {
       case 'approve':

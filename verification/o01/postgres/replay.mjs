@@ -1,3 +1,5 @@
+import { isDelivery } from '../commands.mjs';
+
 // Pass only commands and configuration to the two DBs. Neither runner
 // imports the model. A timeout does not end a receiver transaction.
 export async function replay(
@@ -14,7 +16,7 @@ export async function replay(
   const results = {};
   async function perform(command) {
     const [name, op] = command.split('.');
-    if (['A', 'B', 'R', 'S'].includes(name)) {
+    if (isDelivery(name)) {
       switch (op) {
         case 'send':
         case 'sendOther': {
