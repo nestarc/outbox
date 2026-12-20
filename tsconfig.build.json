@@ -11,7 +11,7 @@
   "exclude": [
     "node_modules",
     "dist",
-    "test",
+    "tests",
     "**/*.spec.ts",
     "**/*.e2e-spec.ts",
     "jest.config.ts"

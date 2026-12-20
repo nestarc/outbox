@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../test/e2e/generated/client';
+import { PrismaClient } from '../tests/e2e/generated/client';
 import { OutboxEvent } from '@nestarc/outbox';
 import { assertBenchUrl, benchUrl, type Settings } from './guard';
 

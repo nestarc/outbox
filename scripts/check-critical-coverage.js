@@ -21,7 +21,7 @@ function inputs() {
     [...new Set(names)]
       .sort()
       .filter((name) =>
-        /^(src\/|test\/|scripts\/|\.github\/workflows\/|package(?:-lock)?\.json$|jest\.config\.ts$|tsconfig.*\.json$)/.test(
+        /^(src\/|tests\/|scripts\/|\.github\/workflows\/|package(?:-lock)?\.json$|jest\.config\.ts$|tsconfig.*\.json$)/.test(
           name,
         ),
       )

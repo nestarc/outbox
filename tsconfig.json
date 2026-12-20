@@ -25,6 +25,6 @@
     "incremental": true,
     "types": ["node", "jest"]
   },
-  "include": ["src/**/*", "test/**/*"],
-  "exclude": ["node_modules", "dist", "test/modern-consumer/fixture"]
+  "include": ["src/**/*", "tests/**/*"],
+  "exclude": ["node_modules", "dist", "tests/modern-consumer/fixture"]
 }

@@ -5,13 +5,13 @@ cd "$(dirname "$0")/../../.."
 unset O01_SCHEMA
 
 if [ "$#" -eq 0 ]; then
-  suite=verification/o01/postgres/replay.test.mjs
+  suite=verification/o01/postgres/replay.integration.mjs
 elif [ "$#" -eq 1 ] && [ "$1" = "--paths" ]; then
-  suite=verification/o01/paths/postgres.test.mjs
+  suite=verification/o01/paths/postgres.integration.mjs
 elif [ "$#" -eq 1 ] && [ "$1" = "--rounds" ]; then
-  suite=verification/o01/rounds/postgres.test.mjs
+  suite=verification/o01/rounds/postgres.integration.mjs
 elif [ "$#" -eq 1 ] && [ "$1" = "--crash" ]; then
-  suite=verification/o01/crash/postgres.test.mjs
+  suite=verification/o01/crash/postgres.integration.mjs
 elif [ "$#" -eq 1 ] && [ "$1" = "--frozen" ]; then
   suite=frozen
   if [ -n "${O01_TRACE_FILE:-}${O01_FULL_TRACE_FILE:-}${O01_RESULTS_FILE:-}" ]; then
@@ -70,7 +70,7 @@ if [ "$suite" = frozen ]; then
       export O01_FULL_TRACE_FILE="$dest/full.jsonl"
       export O01_RESULTS_FILE="$dest/results.json"
     fi
-    node --test "verification/o01/$stage/postgres.test.mjs"
+    node --test "verification/o01/$stage/postgres.integration.mjs"
   done
 else
   node --test "$suite"

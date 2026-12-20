@@ -74,7 +74,7 @@ Rattle·AnTT 신규 적용은 중단했으며 아래 생성 절차는 최초 실
 ```sh
 export ANTT_BIN_DIR="$PWD/../actions/verification/p08/antt/.tools"
 node verification/o01/rounds/generate.mjs
-node --test verification/o01/rounds/generate.test.mjs
+node --test verification/o01/rounds/generate.historical.mjs
 sh verification/o01/postgres/run.sh --rounds
 ```
 
@@ -106,7 +106,7 @@ JSONL의 한 줄은 한 정책으로 실행한 한 경로다. 객체의 키를 �
 
 ```sh
 node verification/o01/rounds/mir.mjs "$work/observed.jsonl" > "$work/mir.json"
-node --test verification/o01/rattle/verify.test.mjs
+node --test verification/o01/rattle/verify.historical.mjs
 ```
 
 [참조 MIR 결과](mir-results.json)의 호출 수는 승인 검사 1,480회, 송신 전이
@@ -117,7 +117,7 @@ node --test verification/o01/rattle/verify.test.mjs
 ### 회귀 검사
 
 ```sh
-node --test verification/o01/model.test.mjs verification/o01/paths/generate.test.mjs
+node --test verification/o01/model.test.mjs verification/o01/paths/generate.historical.mjs
 O01_TRACE_FILE="$work/baseline.jsonl" sh verification/o01/postgres/run.sh
 node verification/o01/antt/verify.mjs --trace "$work/baseline.jsonl" > "$work/proofs.json"
 sh verification/o01/postgres/run.sh --paths

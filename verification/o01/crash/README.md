@@ -98,7 +98,7 @@ Rattle·AnTT 신규 적용은 중단했으며 아래 생성 절차는 최초 실
 ```sh
 export ANTT_BIN_DIR="$PWD/../actions/verification/p08/antt/.tools"
 node verification/o01/crash/generate.mjs
-node --test verification/o01/crash/generate.test.mjs
+node --test verification/o01/crash/generate.historical.mjs
 sh verification/o01/postgres/run.sh --crash
 ```
 
@@ -132,7 +132,7 @@ JSONL은 한 줄에 한 정책의 한 경로를 기록한다. 객체의 키를 �
 
 ```sh
 node verification/o01/crash/mir.mjs "$work/observed.jsonl" > "$work/mir.json"
-node --test verification/o01/rattle/verify.test.mjs
+node --test verification/o01/rattle/verify.historical.mjs
 ```
 
 [참조 MIR 대조](mir-results.json)는 승인 검사 376회, 송신 전이 884회, 수신
@@ -143,8 +143,8 @@ node --test verification/o01/rattle/verify.test.mjs
 ### 회귀 검사
 
 ```sh
-node --test verification/o01/model.test.mjs verification/o01/paths/generate.test.mjs \
-  verification/o01/rounds/generate.test.mjs
+node --test verification/o01/model.test.mjs verification/o01/paths/generate.historical.mjs \
+  verification/o01/rounds/generate.historical.mjs
 O01_TRACE_FILE="$work/baseline.jsonl" sh verification/o01/postgres/run.sh
 node verification/o01/antt/verify.mjs --trace "$work/baseline.jsonl" > "$work/proofs.json"
 sh verification/o01/postgres/run.sh --paths

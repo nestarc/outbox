@@ -23,7 +23,7 @@ Rattle·AnTT 신규 적용은 중단했으며 아래 생성 절차는 최초 실
 ```sh
 export ANTT_BIN_DIR="$PWD/../actions/verification/p08/antt/.tools"
 node verification/o01/paths/generate.mjs
-node --test verification/o01/paths/generate.test.mjs
+node --test verification/o01/paths/generate.historical.mjs
 sh verification/o01/postgres/run.sh --paths
 ```
 
@@ -146,7 +146,7 @@ F2 등 7개와 키가 없는 3개다. 경합 2개가 기존 경로와 겹쳐
 
 ## 구현과 관측 경계
 
-- [실행기](../postgres/replay.mjs)는 명령열, 정책, 키 가용성만 받는다. [대조 테스트](postgres.test.mjs)가 [실제 워커 실행](execute.mjs)을 모두 수집한 뒤 [공용 검사기](check.mjs)로 AnTT 기대값을 비교한다. JS 참조 모델과는 승인·권한·전송별 상태까지 포함한 전체 기록을 별도로 대조한다. 최초 불일치 시 정책, 경로, 단계, 해당 명령까지의 입력과 차이를 출력한다.
+- [실행기](../postgres/replay.mjs)는 명령열, 정책, 키 가용성만 받는다. [대조 테스트](postgres.integration.mjs)가 [실제 워커 실행](execute.mjs)을 모두 수집한 뒤 [공용 검사기](check.mjs)로 AnTT 기대값을 비교한다. JS 참조 모델과는 승인·권한·전송별 상태까지 포함한 전체 기록을 별도로 대조한다. 최초 불일치 시 정책, 경로, 단계, 해당 명령까지의 입력과 차이를 출력한다.
 - [워커 어댑터](worker.mjs)는 고정한 `pg` 연결에 패키지의 SQL과 매개변수를 전달한다. [OutboxEmitter.emit](../../../src/outbox.emitter.ts)으로 이벤트 216건을 커밋했다. [OutboxPoller.poll](../../../src/outbox.poller.ts)을 수동 호출해 1건씩 획득하고 발행 콜백 634회와 결과 보고 634회를 확인했다. 최대 재시도 수는 2, 고정 지연은 0이다. 실패 시 `last_error`, 성공 시 `processed_at`과 처리 권한 해제를 확인한다.
 - 발행 콜백은 명령에 맞춰 완료하거나 오류를 던진다. A의 타임아웃이 송신 시도를 끝내도 수신 트랜잭션은 열린다. `sendOther`는 수신 입력에 과거 지문 `h0`을 주입한다. `loseReply`는 송신 커밋 후 응답을 버린다. 이 동작은 전송 계층에서 모사했다.
 - [송신](../postgres/sender.mjs)은 실제 테이블·토큰 트리거와 [관리 서비스](../../../src/outbox.admin.service.ts)의 `getFailure`, A의 `retry`, B·C·D의 `retryIfUnchanged`를 사용한다. 호스트가 권한·승인·송신 행을 잠그고 승인 소비와 영수증을 재등록과 함께 커밋한다. [수신](../postgres/receiver.mjs)은 업무 변경과 지문·최초 결과를 한 행에 기록한다. D의 키 보호 경로에서만 `UNIQUE (tenant_id, action_id, effect_type)`을 설치한다.

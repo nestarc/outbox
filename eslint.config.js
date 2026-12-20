@@ -9,16 +9,16 @@ module.exports = [
     ignores: [
       'dist/',
       'coverage/',
-      'test/e2e/generated/',
-      'test/modern-consumer/fixture/',
-      'test/package-exports-consumer/fixture/',
-      'test/packed-examples/fixture/',
-      'test/prisma5-consumer/fixture/',
+      'tests/e2e/generated/',
+      'tests/modern-consumer/fixture/',
+      'tests/package-exports-consumer/fixture/',
+      'tests/packed-examples/fixture/',
+      'tests/prisma5-consumer/fixture/',
       'jest.config.ts',
     ],
   },
   {
-    files: ['src/**/*.ts', 'test/**/*.ts', 'bench/*.ts'],
+    files: ['src/**/*.ts', 'tests/**/*.ts', 'bench/*.ts'],
     languageOptions: {
       parser: typescriptParser,
       parserOptions: {

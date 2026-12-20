@@ -12,13 +12,24 @@
 
 ## 재현 명령
 
-저장소 루트에서 Node.js 22 이상을 사용한다. 해시와 모델 검사에는 Node 내장
-모듈만 필요하다. DB 실험과 패키지 테스트는 개발 의존성(`npm ci`)이 필요하며,
-DB 실험에는 Linux 컨테이너를 실행할 수 있는 Docker가 필요하다.
+저장소 루트에서 Node.js 22 이상을 사용한다. 기본 명령은 Node 내장 모듈로
+모델과 고정 파일을 검사한다. 과거 증명용 `*.historical.mjs`와 PostgreSQL용
+`*.integration.mjs`는 자동으로 실행되지 않는다.
 
 ```sh
 (cd verification/o01/frozen && shasum -a 256 -c SHA256SUMS)
-node --test verification/o01/model.test.mjs verification/o01/frozen/*.test.mjs
+node --test
+```
+
+Node.js 22.24.0과 24.23.0에서 `npm ci` 전에 기본 테스트 22개가 모두 통과했다.
+기존 작업본에 예전 Prisma 생성물인 `test/e2e/generated/`가 남아 있으면
+Node가 그 파일도 테스트로 찾을 수 있다. 이 경우 해당 생성물만 저장소 밖으로
+옮긴다. 현재 `npm run prisma:generate`는 `tests/e2e/generated/`에 쓴다.
+
+DB 실험과 Jest 패키지 테스트는 개발 의존성(`npm ci`)이 필요하다.
+DB 실험에는 Linux 컨테이너를 실행할 수 있는 Docker도 필요하다.
+
+```sh
 sh verification/o01/postgres/run.sh --frozen
 npm test -- --runInBand
 ```

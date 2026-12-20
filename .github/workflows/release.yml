@@ -167,10 +167,10 @@ jobs:
         run: node scripts/release-artifact.js pack release-artifact
 
       - name: Strict packed README examples with and without optional pg
-        run: node scripts/test-packed-examples.js
+        run: node scripts/check-packed-examples.js
 
       - name: Strict packed package exports consumer without optional pg
-        run: node scripts/test-package-exports.js
+        run: node scripts/check-package-exports.js
 
       - name: Strict packed NestJS 11.2.3 + Prisma 7.10.0 consumer
         run: npm run test:modern-consumer
@@ -269,10 +269,10 @@ jobs:
         run: node scripts/release-artifact.js verify "$OUTBOX_TGZ" "$OUTBOX_TGZ_METADATA"
 
       - name: Strict packed README examples with and without optional pg
-        run: node scripts/test-packed-examples.js
+        run: node scripts/check-packed-examples.js
 
       - name: Strict packed NestJS 12.0.1 + Schedule 12.0.1 + Prisma 7.10.0 consumer
-        run: node scripts/test-modern-consumer.js --nest12
+        run: node scripts/check-modern-consumer.js --nest12
 
   manual-dry-run:
     name: Manual npm publish dry-run

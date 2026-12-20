@@ -1,13 +1,21 @@
 # O01-1 · 이전 전송이 뒤늦게 커밋될 때의 조건부 재시도
 
 **현재 검증 방침 (2026-12-20)** — 새 작업에 Rattle과 AnTT를 적용하지 않는다.
-기존 증명·반례·실험 자료는 보존한다. O01-4~6은 [고정 JSONL과 SHA-256](frozen/README.md)을
-사용해 두 도구 없이 실제 Outbox와 PostgreSQL 두 서버에서 재현한다.
+기존 증명·반례·실험 자료는 보존한다. 저장소 루트에서 `node --test`를 실행하면
+패키지 설치 없이 참조 모델 15개와 [고정 JSONL·SHA-256 검사](frozen/README.md) 7개가
+실행된다. 실제 Outbox와 PostgreSQL 대조는 개발 의존성과 Docker를 준비한 뒤 실행한다.
 
 ```sh
-node --test verification/o01/model.test.mjs verification/o01/frozen/*.test.mjs
+node --test
+# npm ci 후 Docker를 사용할 수 있는 환경에서 실행
+sh verification/o01/postgres/run.sh
 sh verification/o01/postgres/run.sh --frozen
 ```
+
+DB 실행기는 `*.integration.mjs`를 명시적으로 선택한다. 과거 도구를 사용하는
+테스트는 `*.historical.mjs`로 보존했다. 필요한 도구와 개별 실행 명령은
+[O01-4](paths/README.md), [O01-5](rounds/README.md), [O01-6](crash/README.md),
+[Rattle 실험](rattle/README.md)에서 확인할 수 있다.
 
 **B의 롤백과 빈 완료 조회만으로는 재전송이 안전하다고 판단할 수 없다.**
 A의 수신 트랜잭션이 여전히 커밋할 수 있다. 조회 직후 A가 커밋한 사례에서
@@ -178,5 +186,5 @@ P06은 결과가 불명이고 보호 근거가 부족할 때 보류하는지, P0
 
 - 시점 실험 20개는 지문 2종 × A의 커밋·롤백 2종 × 시점 5곳이다. `x.approve`, `x.read`, `x.apply`, `x.commit`, `R.send` 각각의 직후에 A를 종료한다. 나머지 12개는 지연 조회, 보호 근거, 경합, 응답 유실, 승인·권한, 재실패에 대한 지정 경로다. 입력은 명령 순서와 `keyAvailable`의 조합이다. 키 대기 중 커밋 시도, 키가 없어도 보이는 확정 증거, 실패 행 수정 검사는 집계에서 제외했다.
 - 토큰과 권한 발급 ID는 재사용하지 않는다. 송신 잠금 중에는 검토한 행과 권한이 유지된다. 수신 기록과 롤백 증거는 신뢰할 수 있고 선행 전송 목록은 완전하다. 고유 키 없이 모든 롤백을 확인한 경로에서는 후속 전송이 한 번뿐이다. 추가 중복 배달까지 안전하다는 결론은 낼 수 없다.
-- 송신 동작의 기준은 v0.5.0의 [조건부 재시도 계약](../../USAGE.md#conditional-tenant-retry), [토큰 트리거](../../src/sql/enable-failure-tokens.sql), [관리 API](../../src/outbox.admin.service.ts), [워커](../../src/outbox.poller.ts), [기존 E2E](../../test/e2e/conditional-retry.ts)다. 승인·권한 검사, 송신 영수증, 수신 업무 고유 키와 보존은 호스트가 제공하는 가정이다.
+- 송신 동작의 기준은 v0.5.0의 [조건부 재시도 계약](../../USAGE.md#conditional-tenant-retry), [토큰 트리거](../../src/sql/enable-failure-tokens.sql), [관리 API](../../src/outbox.admin.service.ts), [워커](../../src/outbox.poller.ts), [기존 E2E](../../tests/e2e/conditional-retry.ts)다. 승인·권한 검사, 송신 영수증, 수신 업무 고유 키와 보존은 호스트가 제공하는 가정이다.
 - 이 단계는 독립된 두 DB의 동작을 유한 입력으로 모사한다. DB 간 원자적 커밋이나 즉시 일관된 조회를 가정하지 않는다. 실제 PostgreSQL 잠금·격리, 패키지와의 실행 대조, 전송 중단과 재시작, 기록 만료, 외부 부수 효과, 임의 길이 이력과 지속 장애에서의 진행은 검증하지 않았다. AnTT·Rattle 증명도 후속 과제다.

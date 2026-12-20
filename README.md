@@ -588,7 +588,7 @@ Compiled internals in `dist/**` and other migration files are private. Use the d
 
 ## Executable example checks
 
-The repository's [packed example tests](https://github.com/nestarc/outbox/blob/main/test/packed-examples/README.md) compile the marked TypeScript snippets from an installed tarball with strict types. They run the Nest app, real PostgreSQL transactions, rollback and delivery with and without `pg`. The tests supply application imports and recording doubles for email and Kafka. They run the bundled SQL through Prisma CLI and verify the [complete demo](examples/quick-start/README.md).
+The repository's [packed example tests](https://github.com/nestarc/outbox/blob/main/tests/packed-examples/README.md) compile the marked TypeScript snippets from an installed tarball with strict types. They run the Nest app, real PostgreSQL transactions, rollback and delivery with and without `pg`. The tests supply application imports and recording doubles for email and Kafka. They run the bundled SQL through Prisma CLI and verify the [complete demo](examples/quick-start/README.md).
 
 ## AI agent usage
 

@@ -15,7 +15,7 @@ const os = require('os');
 const path = require('path');
 const { verifyArtifact } = require('./release-artifact');
 
-const FIXTURE_DIRECTORY = path.join('test', 'modern-consumer', 'fixture');
+const FIXTURE_DIRECTORY = path.join('tests', 'modern-consumer', 'fixture');
 const NEST12 = process.argv.includes('--nest12');
 const CANDIDATE_MANIFEST = process.argv.includes('--candidate-manifest');
 const NEST_VERSION = NEST12 ? '12.0.1' : '11.2.3';

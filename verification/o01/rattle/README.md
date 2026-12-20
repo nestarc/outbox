@@ -16,6 +16,9 @@ AnTT로 검사했다. 공식 Rattle 컴파일러의 전체 검증 빌드는 미�
 
 ## 재현
 
+아래 명령은 보관한 실험을 명시적으로 실행할 때 사용한다.
+현재 [고정 경로 재현](../frozen/README.md)과 기본 `node --test`는 이 도구들을 실행하지 않는다.
+
 저장소 루트에서 Node.js 22 이상, 개발 의존성(`npm ci`), 로컬 Docker와
 [O01-3의 AnTT 도구](../antt/README.md#도구가-없는-경우)를 사용한다.
 `RATTLE_ROOT`는 다운로드한 저장소 안에서 `bootstrap.sh`가 있는 디렉터리다.
@@ -55,8 +58,8 @@ cat "$work/results.json"
 추가, 인자 순서 변경, 중간 단계 변조, 기록 누락·중복도 검출한다.
 
 ```sh
-node --test verification/o01/rattle/verify.test.mjs
-node --test verification/o01/model.test.mjs verification/o01/paths/generate.test.mjs
+node --test verification/o01/rattle/verify.historical.mjs
+node --test verification/o01/model.test.mjs verification/o01/paths/generate.historical.mjs
 npm test -- --runInBand
 ```
 

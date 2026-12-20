@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { verifyArtifact } = require('./release-artifact');
 
-const FIXTURE_DIRECTORY = path.join('test', 'prisma5-consumer', 'fixture');
+const FIXTURE_DIRECTORY = path.join('tests', 'prisma5-consumer', 'fixture');
 const PRISMA_VERSION = process.argv.includes('--prisma6') ? '6.19.3' : '5.22.0';
 const EXACT_DEPENDENCIES = {
   '@nestjs/common': '10.4.22',

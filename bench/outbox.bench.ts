@@ -53,7 +53,7 @@ function stage(temp: string) {
   )) {
     copyFileSync(join(__dirname, file), join(temp, 'bench', file));
   }
-  cpSync(join(root, 'test/e2e/generated'), join(temp, 'test/e2e/generated'), {
+  cpSync(join(root, 'tests/e2e/generated'), join(temp, 'tests/e2e/generated'), {
     recursive: true,
   });
   return pkg.integrity as string;
