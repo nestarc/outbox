@@ -13,6 +13,7 @@ This documentation describes 0.5.0. Use the documentation shipped with the insta
 - [Fresh database SQL](src/sql/create-outbox-table.sql): resolve with `require.resolve('@nestarc/outbox/src/sql/create-outbox-table.sql')`.
 - [Existing database upgrade SQL](src/sql/upgrade-to-current.sql): resolve with `require.resolve('@nestarc/outbox/src/sql/upgrade-to-current.sql')`.
 - [Conditional tenant retry](USAGE.md#conditional-tenant-retry) requires the optional [enable migration](src/sql/enable-failure-tokens.sql). Use `getFailure(tx, eventId)` and `retryIfUnchanged(tx, eventId, failureToken)` on the authorized tenant scope. Never fall back to `retry()` on a conflict. Drain approvals before the [disable migration](src/sql/disable-failure-tokens.sql).
+- [Uncertain receiver outcomes](USAGE.md#when-the-receiver-outcome-is-uncertain) can outlive a sender timeout. Keep the business key, fingerprint and first result through redelivery. With an unknown outcome and no durable receiver protection, hold for investigation.
 
 ## Integration boundaries
 

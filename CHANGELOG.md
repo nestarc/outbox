@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- Clarify when to recover a receiver result, hold a retry or redeliver after
+  an uncertain commit. Document the effect of deleting receiver receipts.
+
 ## [0.5.0] — 2026-12-18
 
 ### Added

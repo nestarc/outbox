@@ -284,7 +284,7 @@ Before going to production, plan for three cases.
 
 ### Recover a failed event
 
-Delivery defaults to five attempts with exponential backoff. After a terminal failure, fix the cause and check whether the receiver already processed the event. If delivery is still needed, [retry one event by ID](https://nestarc.dev/guide/retry-failed-outbox-events) and verify the outcome.
+Delivery defaults to five attempts with exponential backoff. After a terminal failure, fix the cause and check the receiver's durable result. An earlier delivery can still commit after an empty lookup. [Check whether redelivery is safe](USAGE.md#when-the-receiver-outcome-is-uncertain) before you [retry one event by ID](https://nestarc.dev/guide/retry-failed-outbox-events).
 
 Use `OutboxOperatorService` for authorized operators. For tenant-facing actions, inject `OutboxTenantAdminService` and call `forTenant(tenantId)` with a trusted tenant ID. The [admin API](USAGE.md#admin-and-dlq-api) also supports health checks and retention.
 

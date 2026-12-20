@@ -310,6 +310,33 @@ can fail again under the same event ID. Bind the approved tenant, event ID and
 The token proves freshness only. The host authenticates the caller, checks
 permission at execution, and decides whether the receiver needs another delivery.
 
+#### When the receiver outcome is uncertain
+
+An older delivery can still commit after a newer attempt rolls back. An empty
+lookup at the receiver leaves that outcome unknown. A poller can also redeliver
+without an operator after a timeout or an expired claim.
+
+| Evidence for this business operation | Host decision |
+| --- | --- |
+| Committed result with the same request fingerprint | Return the first result after authorization. No requeue is needed, even if the sender still shows `FAILED`. |
+| Same business key with a different fingerprint | Stop and reconcile the conflict. Preserve the original result. |
+| Unknown outcome and durable receiver protection | Retry the reviewed failure with the same business key and content. |
+| Unknown outcome and no reliable duplicate protection | Hold for investigation. A missing receipt or the last attempt's rollback alone cannot justify another delivery. |
+
+For example, a shipping handler can reserve a unique `(tenantId, orderId, effectType)`
+and commit the shipment, request fingerprint and original result together.
+Keep the fingerprint outside the unique key so a changed request cannot reserve
+a second shipment. Retain this record across automatic retries, operator replay,
+delayed deliveries and recovery from backups. Clearing a completed Inbox payload
+can preserve its identity and fingerprint. Deleting the receipt removes that
+protection. A separate business record can survive both Inbox cleanup and HTTP
+cache expiry.
+
+If a sender commit response is lost, check the authorized approval receipt
+before trying again. A queued receipt confirms the sender commit only. After a
+manual hold, collect new evidence and review again. Replaying a cached decision
+does not re-evaluate the receiver.
+
 #### Deployment
 
 1. Start with a current outbox schema. As the schema owner, set `search_path`
@@ -358,17 +385,23 @@ await saveReview(failure.tenantId, failure.id, failure.failureToken);
 // Later, load the approved values from the host's locked record.
 await prisma.$transaction(async (tx) => {
   const approved = await loadAndAuthorizeReview(tx, trustedTenantId, reviewId);
+  const receipt = await findRetryReceipt(tx, approved);
+  if (receipt) return receipt;
+  // Reject conflicts and hold unknown outcomes without durable protection.
+  await requireSafeRedelivery(tx, approved);
   const result = await scope.retryIfUnchanged(
     tx,
     approved.eventId,
     approved.failureToken,
   );
   if (result.outcome === 'conflict') throw new Error('Review again');
-  await consumeApprovalAndRecordReceipt(tx, approved);
+  return consumeApprovalAndRecordReceipt(tx, approved);
 });
 ```
 
-The application supplies the review, permission and receipt functions.
+The application supplies the review, permission, receiver evidence and receipt
+functions. Keep transactions short. Use trusted evidence and enforce the
+business key at the receiver even if the sender has just checked for completion.
 `getFailure()` returns an `OutboxFailure` with the payload, event type and
 failure token, or `null` for an ineligible row. Share only redacted review
 fields outside the host. A missing migration, disabled trigger, untracked

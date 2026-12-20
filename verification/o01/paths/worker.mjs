@@ -1,11 +1,5 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
-require('ts-node/register/transpile-only');
-const { OutboxEmitter } = require('../../../src/outbox.emitter.ts');
-const { OutboxEvent } = require('../../../src/outbox.event.ts');
-const { OutboxPoller } = require('../../../src/outbox.poller.ts');
+import { OutboxEmitter, OutboxEvent, OutboxPoller } from '../runtime.mjs';
 
 class Ship extends OutboxEvent {
   static eventType = 'ship';

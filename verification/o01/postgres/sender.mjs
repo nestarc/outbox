@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { migration, OutboxTenantAdminService } from '../runtime.mjs';
 import { crashSession, trackQuery, waitForBlock } from './fixture.mjs';
-
-const require = createRequire(import.meta.url);
-require('ts-node/register/transpile-only');
-const {
-  OutboxTenantAdminService,
-} = require('../../../src/outbox.admin.service.ts');
 
 function admin(tx) {
   // The unconditional API takes a Prisma-like query method. Bind that
@@ -25,12 +18,7 @@ const receiptFields = `id, tenant_id AS "tenantId", event_id AS "eventId",
 
 export async function createSender({ observer, worker, ...operators }, driver) {
   const scripts = await Promise.all(
-    ['create-outbox-table', 'enable-failure-tokens'].map((name) =>
-      readFile(
-        new URL('../../../src/sql/' + name + '.sql', import.meta.url),
-        'utf8',
-      ),
-    ),
+    ['create-outbox-table', 'enable-failure-tokens'].map(migration),
   );
   for (const sql of scripts) await observer.query(sql);
   await observer.query(`

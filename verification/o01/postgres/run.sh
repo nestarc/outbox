@@ -12,6 +12,12 @@ elif [ "$#" -eq 1 ] && [ "$1" = "--rounds" ]; then
   suite=verification/o01/rounds/postgres.integration.mjs
 elif [ "$#" -eq 1 ] && [ "$1" = "--crash" ]; then
   suite=verification/o01/crash/postgres.integration.mjs
+elif [ "$#" -eq 1 ] && [ "$1" = "--retention" ]; then
+  suite=verification/o01/retention/postgres.integration.mjs
+elif [ "$#" -eq 1 ] && [ "$1" = "--workflow" ]; then
+  suite=verification/o01/workflow/postgres.integration.mjs
+elif [ "$#" -eq 1 ] && [ "$1" = "--progress" ]; then
+  suite=verification/o01/progress/postgres.integration.mjs
 elif [ "$#" -eq 1 ] && [ "$1" = "--frozen" ]; then
   suite=frozen
   if [ -n "${O01_TRACE_FILE:-}${O01_FULL_TRACE_FILE:-}${O01_RESULTS_FILE:-}" ]; then
@@ -19,7 +25,7 @@ elif [ "$#" -eq 1 ] && [ "$1" = "--frozen" ]; then
     exit 2
   fi
 else
-  echo 'Usage: sh verification/o01/postgres/run.sh [--frozen|--paths|--rounds|--crash]' >&2
+  echo 'Usage: sh verification/o01/postgres/run.sh [--frozen|--paths|--rounds|--crash|--retention|--workflow|--progress]' >&2
   exit 2
 fi
 
